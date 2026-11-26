@@ -4,13 +4,13 @@ import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, writeB
 import { db } from '../firebase';
 import { copyPiece } from '../utils/pieces';
 import { docData } from '../utils/timestamps';
-import type { ArchivedPiece, PieceDetail, Post } from '../types';
+import type { ArchivedPiece, PieceDetail, Post, PostPiece } from '../types';
 
 export const archiveService = {
-    // Builds the archive doc ID for a favorited piece: the post's ID and the piece's index joined with an underscore.
-    // Since an existing doc can't be overwritten (the rules only allow creating archive docs), this is what stops the same piece from being favorited twice.
-    getFavoriteId(postId: string, pieceIndex: number): string {
-        return `${postId}_${pieceIndex}`;
+    // Builds the archive doc ID for a favorited piece: the post's ID and the piece's id joined with an underscore.
+    // Since an existing doc can't be overwritten (the rules only allow creating archive docs), this is what stops the same piece from being favorited twice. Using the piece's id (not its position) keeps that true after the post is edited.
+    getFavoriteId(postId: string, pieceId: string): string {
+        return `${postId}_${pieceId}`;
     },
 
     // Listens to the user's archive and calls onChange with every piece (newest first) whenever it changes. Returns the unsubscribe function, which the page has to call in its useEffect cleanup.
@@ -26,19 +26,22 @@ export const archiveService = {
 
     // Favorites one of a post's pieces into the user's archive. Returns false (without writing anything) if that piece is already there, so the UI can say so instead of showing an error.
     // fromUsername is the post owner's current username (the feed has it from the author lookup), which is what the archive shows under the piece's name.
-    async favoritePiece(myUid: string, post: Post, pieceIndex: number, fromUsername: string): Promise<boolean> {
-        const pieceRef = doc(db, "users", myUid, "archive", this.getFavoriteId(post.id, pieceIndex));
+    // piece is the post's piece being favorited. Pieces saved before ids existed can't be favorited until their post is edited (which gives them one), so that case throws like any other failed save.
+    async favoritePiece(myUid: string, post: Post, piece: PostPiece, fromUsername: string): Promise<boolean> {
+        if (!piece.id) throw new Error("This piece has no id yet.");
+
+        const pieceRef = doc(db, "users", myUid, "archive", this.getFavoriteId(post.id, piece.id));
         if ((await getDoc(pieceRef)).exists()) return false;
 
-        // The rules check this copy against the real post (same owner, same name at this index, same details setting).
+        // The rules check this copy against the real post (same owner, a piece with this id and name, same details setting).
         await setDoc(pieceRef, {
-            ...copyPiece(post.pieces[pieceIndex], post.hasDetails),
+            ...copyPiece(piece, post.hasDetails),
             hasDetails: post.hasDetails,
             source: 'favorite',
             fromUid: post.uid,
             fromUsername,
             postId: post.id,
-            pieceIndex,
+            pieceId: piece.id,
             createdAt: serverTimestamp()
         });
         return true;

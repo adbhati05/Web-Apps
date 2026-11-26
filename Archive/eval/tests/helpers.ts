@@ -1,7 +1,5 @@
-// Shared setup for the Firestore and Storage rules tests.
-//
-// How this works: the Firebase Emulator runs a throwaway Firestore on localhost (nothing here ever touches the real project). initializeTestEnvironment loads rules/firestore.rules (and rules/storage.rules into the Storage emulator),
-// and each test then acts as a specific user (or as nobody) and asserts whether a read or write is allowed. assertSucceeds/assertFails only pass on an actual allow/deny from the rules,
+// Shared setup for the Firestore and Storage rules tests. The Firebase Emulator runs a throwaway Firestore on localhost (nothing here ever touches the real project), and initializeTestEnvironment loads firebase/firestore.rules (and firebase/storage.rules into the Storage emulator).
+// Each test then acts as a specific user (or as nobody) and asserts whether a read or write is allowed. assertSucceeds/assertFails only pass on an actual allow/deny from the rules,
 // so a test that throws for any other reason (typo in a path, emulator not running) fails loudly instead of being mistaken for a permission result.
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'node:fs';
@@ -16,12 +14,12 @@ export async function startEnv() {
     env = await initializeTestEnvironment({
         projectId: 'demo-archive',
         firestore: {
-            rules: readFileSync(fileURLToPath(new URL('../../rules/firestore.rules', import.meta.url)), 'utf8'),
+            rules: readFileSync(fileURLToPath(new URL('../../firebase/firestore.rules', import.meta.url)), 'utf8'),
             host: '127.0.0.1',
             port: 8080,
         },
         storage: {
-            rules: readFileSync(fileURLToPath(new URL('../../rules/storage.rules', import.meta.url)), 'utf8'),
+            rules: readFileSync(fileURLToPath(new URL('../../firebase/storage.rules', import.meta.url)), 'utf8'),
             host: '127.0.0.1',
             port: 9199,
         },
@@ -88,6 +86,29 @@ export const validComment = (uid: string, commentId: string) => ({
 });
 
 export const validLike = (uid: string) => ({ uid, createdAt: now() });
+
+// A user doc exactly as sign-up writes it (every counter at 0), with any field overridden. The posts rules read the poster's doc for postCount, so post tests seed one of these.
+export const validUser = (uid: string, overrides: Record<string, unknown> = {}) =>
+    ({ displayName: uid, username: uid, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0, ...overrides });
+
+export const seedUser = (uid: string, overrides: Record<string, unknown> = {}) =>
+    seed(db => setDoc(doc(db, 'users', uid), validUser(uid, overrides)));
+
+// Mirrors postService.createPost / deletePost: the post doc and its owner's postCount (+1 or -1) in one batch, which the rules require.
+// countUid is whose postCount moves (normally the caller's own), so a test can point it somewhere else to prove that's rejected.
+export function postInBatch(db: Firestore, postId: string, data: Record<string, unknown>, countUid: string, delta = 1) {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'posts', postId), data);
+    batch.update(doc(db, 'users', countUid), { postCount: increment(delta) });
+    return batch.commit();
+}
+
+export function deletePostInBatch(db: Firestore, postId: string, countUid: string, delta = -1) {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'posts', postId));
+    batch.update(doc(db, 'users', countUid), { postCount: increment(delta) });
+    return batch.commit();
+}
 
 // Seeds a post owned by ownerUid, with any field overridden (likeCount: 3, for instance).
 export const seedPost = (postId: string, ownerUid: string, overrides: Record<string, unknown> = {}) =>

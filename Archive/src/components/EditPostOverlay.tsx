@@ -2,21 +2,21 @@ import './EditPostOverlay.css';
 import { useState } from 'react';
 import { BsSquare, BsCheckSquare, BsDashCircle } from 'react-icons/bs';
 import Modal from './Modal';
-import type { Post, PieceDetail } from '../types';
+import type { Post, PieceDetail, PostPiece } from '../types';
+import { newPieceId } from '../utils/pieces';
 import { CAPTION_MAX, PIECES_MAX, PIECE_FIELD_MAX } from '../utils/limits';
 
-// This component is the overlay for editing one of your own posts, opened from the Edit option in the post's menu (PostMenu).
+// This component is the overlay for editing one of your own posts, opened from the Edit option in the post's menu (PostMenu), which does the actual saving through onSave and closes the overlay once it's done.
 // It has the same fields as creating a post (PostDescription): the caption, the pieces, and the "Include details" checkbox. The photo can't be changed here, only what's written about it.
 // The layout follows editing a post on Instagram's web app: the photo on the left, and on the right the caption at the top with the pieces under it. On mobile the two stack, photo first.
-// PostMenu does the actual saving through onSave, and closes the overlay once it's done.
 interface EditPostOverlayProps {
     post: Post,
     onClose: () => void,
-    onSave: (caption: string, pieces: PieceDetail[], hasDetails: boolean) => Promise<void>, // Async so the overlay knows when the save went through and can keep the form if it didn't.
+    onSave: (caption: string, pieces: PostPiece[], hasDetails: boolean) => Promise<void>, // Async so the overlay knows when the save went through and can keep the form if it didn't.
 }
 
-// A blank piece, with all five fields so it has the same shape as the pieces PostDescription saves (empty strings for details that weren't filled in).
-const emptyPiece = (): PieceDetail => ({ name: '', price: '', size: '', materials: '', dateAcquired: '' });
+// A blank piece, with all five fields so it has the same shape as the pieces PostDescription saves (empty strings for details that weren't filled in), plus a new id.
+const emptyPiece = (): PostPiece => ({ id: newPieceId(), name: '', price: '', size: '', materials: '', dateAcquired: '' });
 
 // The details are optional on PieceDetail (older pieces can be missing them), so this trims one and treats a missing one as empty.
 const trimmed = (value?: string): string => (value ?? '').trim();
@@ -31,8 +31,9 @@ const detailFields: { key: 'price' | 'size' | 'materials' | 'dateAcquired', plac
 
 const EditPostOverlay = ({ post, onClose, onSave }: EditPostOverlayProps) => {
     // The form starts filled in with the post as it is now. Older pieces might be missing some detail fields, so each one is spread over a blank piece to fill those in with empty strings.
+    // The same spread gives pieces saved before ids existed a new id (the blank piece's), while pieces that already have one keep theirs, so favorites and comments pointing at them still match after the edit.
     const [caption, setCaption] = useState(post.caption);
-    const [pieces, setPieces] = useState<PieceDetail[]>(() => (post.pieces || []).map(piece => ({ ...emptyPiece(), ...piece })));
+    const [pieces, setPieces] = useState<PostPiece[]>(() => (post.pieces || []).map(piece => ({ ...emptyPiece(), ...piece })));
     const [detailsEnabled, setDetailsEnabled] = useState(post.hasDetails);
     const [saving, setSaving] = useState(false);
 
@@ -55,9 +56,10 @@ const EditPostOverlay = ({ post, onClose, onSave }: EditPostOverlayProps) => {
         setSaving(true);
         try {
             // With details turned off, the details are cleared (same as unchecking the box on the post form), so they don't come back if details are turned on again later.
+            // Either way each piece keeps its id, which is what lets a favorite or comment still find the piece after other pieces are removed or reordered.
             const cleanedPieces = pieces.map(piece => detailsEnabled
-                ? { name: piece.name.trim(), price: trimmed(piece.price), size: trimmed(piece.size), materials: trimmed(piece.materials), dateAcquired: trimmed(piece.dateAcquired) }
-                : { ...emptyPiece(), name: piece.name.trim() });
+                ? { id: piece.id, name: piece.name.trim(), price: trimmed(piece.price), size: trimmed(piece.size), materials: trimmed(piece.materials), dateAcquired: trimmed(piece.dateAcquired) }
+                : { ...emptyPiece(), id: piece.id, name: piece.name.trim() });
 
             await onSave(caption.trim(), cleanedPieces, detailsEnabled);
             onClose();

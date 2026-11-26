@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This directory contains a React 19, TypeScript, and Vite frontend for a Firebase-backed social fashion app. Run project commands from `Archive/` (the Git root is its parent). Application code lives in `src/`: route-level screens are in `pages/`, reusable UI and co-located CSS are in `components/`, authentication helpers are in `auth/`, and Firebase access belongs in `services/`. Shared interfaces live in `src/types.ts`, routing is defined in `src/routes.tsx`, and Firebase initialization is in `src/firebase.ts`. Static images belong in `src/assets/`. Firestore and Storage policies are maintained under `rules/`.
+This directory contains a React 19, TypeScript, and Vite frontend for a Firebase-backed social fashion app. Run project commands from `Archive/` (the Git root is its parent). Application code lives in `src/`: route-level screens are in `pages/`, reusable UI and co-located CSS are in `components/`, authentication helpers are in `auth/`, and Firebase access belongs in `services/`. Shared interfaces live in `src/types.ts`, routing is defined in `src/routes.tsx`, and Firebase initialization is in `src/firebase.ts`. Static images belong in `src/assets/`. Firestore and Storage policies (and the Firestore indexes) are maintained under `firebase/`.
 
 ## Build, Test, and Development Commands
 
@@ -26,4 +26,4 @@ Recent commits use concise, descriptive past-tense summaries such as `Adjusted s
 
 ## Security & Configuration
 
-Supply Firebase settings through local `VITE_FIREBASE_*` environment variables. Never commit `.env` files, credentials, or production data. Keep client service behavior and the files in `rules/` synchronized.
+Supply Firebase settings through local `VITE_FIREBASE_*` environment variables. Never commit `.env` files, credentials, or production data. Keep client service behavior and the files in `firebase/` synchronized.

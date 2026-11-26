@@ -10,7 +10,7 @@ afterAll(stopEnv);
 
 describe('users/{uid}', () => {
     // A user doc exactly as authService.signUp writes it now (no email, counters at 0).
-    const validUser = (username: string, extra: Record<string, unknown> = {}) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0, ...extra });
+    const validUser = (username: string, extra: Record<string, unknown> = {}) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0, ...extra });
     const claim = (uid: string, username: string) => ({ uid, username, createdAt: now() });
 
     // Mirrors signUp: the username claim and the user doc go in one batch, which is what lets the create rule check the claim with getAfter().
@@ -68,8 +68,10 @@ describe('users/{uid}', () => {
         it('email is no longer allowed on the doc', () =>
             assertFails(signUpBatch('alice', 'alice', validUser('alice', { email: 'alice@example.com' }))));
 
-        it('counters must start at 0', () =>
-            assertFails(signUpBatch('alice', 'alice', validUser('alice', { followerCount: 1000 }))));
+        it('counters must start at 0', async () => {
+            await assertFails(signUpBatch('alice', 'alice', validUser('alice', { followerCount: 1000 })));
+            await assertFails(signUpBatch('alice', 'alice', validUser('alice', { postCount: 5 })));
+        });
 
         it('displayName is capped at 30 characters', () =>
             assertFails(signUpBatch('alice', 'alice', validUser('alice', { displayName: 'x'.repeat(31) }))));
@@ -259,7 +261,7 @@ describe('usernames/{username}', () => {
         const db = as(uid);
         const batch = writeBatch(db);
         batch.set(doc(db, 'usernames', username), claimData);
-        batch.set(doc(db, 'users', uid), { displayName: uid, username, createdAt: now(), followerCount: 0, followingCount: 0 });
+        batch.set(doc(db, 'users', uid), { displayName: uid, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
         return batch.commit();
     };
 
@@ -297,7 +299,7 @@ describe('usernames/{username}', () => {
     it('cannot claim extra names while the profile keeps its own', async () => {
         await seed(async db => {
             await setDoc(doc(db, 'usernames/bob'), claim('bob', 'bob'));
-            await setDoc(doc(db, 'users/bob'), { displayName: 'bob', username: 'bob', createdAt: now(), followerCount: 0, followingCount: 0 });
+            await setDoc(doc(db, 'users/bob'), { displayName: 'bob', username: 'bob', createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
         });
         await assertFails(setDoc(doc(as('bob'), 'usernames/nike'), claim('bob', 'nike')));
     });
@@ -327,7 +329,7 @@ describe('usernames/{username}', () => {
     it('owner cannot delete their claim while their profile still uses it', async () => {
         await seed(async db => {
             await setDoc(doc(db, 'usernames/alice'), claim('alice', 'alice'));
-            await setDoc(doc(db, 'users/alice'), { displayName: 'alice', username: 'alice', createdAt: now(), followerCount: 0, followingCount: 0 });
+            await setDoc(doc(db, 'users/alice'), { displayName: 'alice', username: 'alice', createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
         });
         await assertFails(deleteDoc(doc(as('alice'), 'usernames/alice')));
     });

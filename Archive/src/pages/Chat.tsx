@@ -57,9 +57,10 @@ const Chat = () => {
   }, [myUid]);
 
   // Fetches who you follow once. It's a one-time read rather than a listener, so following someone new shows up here after a reload (or the next visit to this page).
+  // Only the first page (the FOLLOW_PAGE_SIZE people you followed most recently): this part of the list is just suggestions of who to message, so it doesn't need everyone, and each one costs a profile lookup.
   useEffect(() => {
     followService.getFollowing(myUid)
-      .then((following) => setFollowingUids(following.map(({ uid }) => uid)))
+      .then((page) => setFollowingUids(page.follows.map(({ uid }) => uid)))
       .catch((error) => logError("Failed to load following:", error));
   }, [myUid]);
 

@@ -6,12 +6,11 @@ import EditPostOverlay from './EditPostOverlay';
 import { postService } from '../services/post.service';
 import { useAlert } from '../alerts/AlertContext';
 import { logError } from '../utils/logger';
-import type { Post, PieceDetail } from '../types';
+import type { Post, PostPiece } from '../types';
 
 // This component is the menu on your own posts, with Edit and Delete. It shows up next to the date on post cards in the feed and next to the X in the post overlay, as three lines in both (same icon as the comment menu).
-// It handles everything behind those two options itself: the Edit post form (EditPostOverlay), the delete confirmation, and the service calls.
-// The feed and the profile grid hear about the change through postService.subscribeToPostChanges, so whoever renders this only needs onUpdated/onDeleted for their own copy of the post (the overlay, for instance).
-// Whoever renders it is in charge of only showing it on the signed-in user's own posts, since the rules would reject anyone else's edit or delete anyway.
+// It handles everything behind those two options itself: the Edit post form (EditPostOverlay), the delete confirmation, and the service calls. The feed and the profile grid hear about the change through postService.subscribeToPostChanges,
+// so whoever renders this only needs onUpdated/onDeleted for their own copy of the post (the overlay, for instance), and is in charge of only showing it on the signed-in user's own posts (the rules would reject anyone else's edit or delete anyway).
 interface PostMenuProps {
     post: Post,
     onUpdated?: (post: Post) => void, // Runs after a successful edit, with the updated post.
@@ -42,7 +41,7 @@ const PostMenu = ({ post, onUpdated, onDeleted }: PostMenuProps) => {
     }, [menuOpen]);
 
     // Saving goes through here rather than inside EditPostOverlay, same split as the style board's overlays. It rethrows on failure so the form knows to stay open with the edits still in it.
-    const handleSave = async (caption: string, pieces: PieceDetail[], hasDetails: boolean) => {
+    const handleSave = async (caption: string, pieces: PostPiece[], hasDetails: boolean) => {
         try {
             const updatedPost = await postService.updatePost(post, { caption, pieces, hasDetails });
             onUpdated?.(updatedPost);

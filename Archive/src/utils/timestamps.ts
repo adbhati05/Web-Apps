@@ -1,4 +1,4 @@
-// Every createdAt/updatedAt/editedAt/lastRead is written with serverTimestamp(), so Firestore stores it as a Timestamp set by the server's clock (the rules only accept that, see isNow in rules/firestore.rules).
+// Every createdAt/updatedAt/editedAt/lastRead is written with serverTimestamp(), so Firestore stores it as a Timestamp set by the server's clock (the rules only accept that, see isNow in firebase/firestore.rules).
 // The rest of the app works with ISO strings (see src/types.ts), so services read docs through docData below, which swaps each Timestamp back into an ISO string. Components never see a Timestamp.
 import { Timestamp, type DocumentData, type DocumentSnapshot } from 'firebase/firestore';
 

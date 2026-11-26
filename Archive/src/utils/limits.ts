@@ -1,4 +1,4 @@
-// This file will house every length/count limit the app enforces in its inputs. Each one mirrors a check in rules/firestore.rules which is where they're actually enforced on the server.
+// This file will house every length/count limit the app enforces in its inputs. Each one mirrors a check in firebase/firestore.rules which is where they're actually enforced on the server.
 // Any changes to these limits will need to be reflected both here and in the rules.
 
 // Username bounds (allowed characters live in getUsernameError (src/utils/validation.ts))

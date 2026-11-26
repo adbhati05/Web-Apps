@@ -40,7 +40,8 @@ export const authService = {
             username: username.toLowerCase(),
             createdAt: new Date().toISOString(), // Only a local stand-in for the returned profile; both docs below get the server's time, which is all the rules accept.
             followerCount: 0,
-            followingCount: 0
+            followingCount: 0,
+            postCount: 0
         };
 
         // Setting up a batch to handle multiple writes to Firestore in a single atomic operation.
@@ -72,8 +73,7 @@ export const authService = {
         await signInWithEmailAndPassword(auth, email, password);
     },
 
-    // This function sends Firebase's password reset email (a link to pick a new password) to the given address.
-    // With email enumeration protection on (Firebase's default), this succeeds even when no account uses the email, so the login form can show the same message either way.
+    // This function sends Firebase's password reset email (a link to pick a new password) to the given address. With email enumeration protection on (Firebase's default), this succeeds even when no account uses the email, so the login form can show the same message either way.
     // url adds a "Continue" button to Firebase's reset page, which brings the user back to the app's login page once the new password is saved. Its domain has to be on the Authorized domains list in the console (localhost is by default).
     // NOTE: the link itself still opens Firebase's hosted page (handleCodeInApp doesn't skip it for reset emails, tested). Sending it to the app's own /reset-password page needs the console's custom action URL instead (see to-do.txt).
     async resetPassword(email: string): Promise<void> {

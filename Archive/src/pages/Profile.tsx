@@ -5,11 +5,11 @@ import ProfilePostGrid from "../components/ProfilePostGrid";
 import PostOverlay from "../components/PostOverlay";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useAlert } from "../alerts/AlertContext";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useSignedInUser } from "../auth/UserAuthContext";
 import { profileService } from "../services/profile.service";
-import { postService } from "../services/post.service";
+import { postService, type PostCursor } from "../services/post.service";
 import { followService } from "../services/follow.service";
 import type { Post, UserInfo } from "../types";
 import "./Profile.css";
@@ -33,6 +33,18 @@ const Profile = () => {
 
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // The same pagination state as the feed (see PostFeed): where the last loaded page of the grid ended, whether there's another page, whether one is loading, and whether the last attempt failed.
+  const [cursor, setCursor] = useState<PostCursor | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadMore, setLoadMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+
+  // The box under the grid. Scrolling near it loads the next page.
+  const gridEndRef = useRef<HTMLDivElement>(null);
+
+  // Whose posts are in the grid right now. A later page that finishes loading after you've clicked through to another profile is thrown away instead of being added to the wrong grid (same idea as the cancelled flag below).
+  const gridUidRef = useRef<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState(false);
 
@@ -106,8 +118,15 @@ const Profile = () => {
           uid = fetched.uid;
         }
 
-        const userPosts = await postService.getPostsByUser(uid);
-        if (!cancelled) setPosts(userPosts);
+        // Only the first page of the grid; the rest loads on scroll (loadMorePosts below).
+        const page = await postService.getPostsByUser(uid);
+        if (!cancelled) {
+          gridUidRef.current = uid;
+          setPosts(page.posts);
+          setCursor(page.cursor);
+          setHasMore(page.hasMore);
+          setLoadMoreFailed(false);
+        }
       } catch (error) {
         logError("Failed to load profile:", error);
         if (!cancelled) setError(true);
@@ -123,7 +142,49 @@ const Profile = () => {
     };
   }, [username, isOwnProfile, ownUid]);
 
-  // Keeping the grid in sync when you edit or delete one of your posts from the overlay. Same subscription as the feed's, and the post count in the header follows along since it's just posts.length.
+  // Fetches the next page of the grid and adds it to the end, the same way loadMorePosts works in the feed (duplicates skipped, a failure shows an alert and leaves the Load more button as the retry).
+  const loadMorePosts = useCallback(async () => {
+    const uid = gridUidRef.current;
+    if (loadMore || !hasMore || !cursor || !uid) return;
+
+    setLoadMore(true);
+    setLoadMoreFailed(false);
+    try {
+      const page = await postService.getPostsByUser(uid, cursor);
+      if (gridUidRef.current !== uid) return; // The profile changed while this page was loading.
+
+      setPosts(prev => {
+        const loadedIds = new Set(prev.map(post => post.id));
+        return [...prev, ...page.posts.filter(post => !loadedIds.has(post.id))];
+      });
+      setCursor(page.cursor);
+      setHasMore(page.hasMore);
+    } catch (error) {
+      logError("Failed to load more posts:", error, { uid });
+      showAlert("error", "Couldn't load more posts. Try again.");
+      setLoadMoreFailed(true);
+    } finally {
+      setLoadMore(false);
+    }
+  }, [loadMore, hasMore, cursor, showAlert]);
+
+  // Loads the next page when the end of the grid is within 400px of view, the same IntersectionObserver setup as the feed.
+  // root is the profile's own scroll box (.profile-container, see Profile.css), since the page scrolls inside it rather than with the window.
+  useEffect(() => {
+    const gridEnd = gridEndRef.current;
+    if (!gridEnd || !hasMore || loadMore || loadMoreFailed) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      loadMorePosts();
+    }, { root: gridEnd.closest(".profile-container"), rootMargin: "0px 0px 400px 0px" });
+
+    observer.observe(gridEnd);
+    return () => observer.disconnect();
+  }, [hasMore, loadMore, loadMoreFailed, loadMorePosts, loading]);
+
+  // Keeping the grid in sync when you edit or delete one of your posts from the overlay. Same subscription as the feed's. The post count in the header comes from postCount on the user doc, which deletePost lowers in the same batch.
   // Changes to posts that aren't on this profile don't match any post here, so they're ignored.
   useEffect(() => {
     return postService.subscribeToPostChanges((change) => {
@@ -153,7 +214,8 @@ const Profile = () => {
             <div className="profile-content">
               <ProfileHeader
                 profile={profile}
-                postCount={posts.length}
+                // postCount is the real total (the grid only holds the pages loaded so far). User docs from before postCount existed fall back to the loaded posts until they're backfilled.
+                postCount={profile.postCount ?? posts.length}
                 isOwnProfile={isOwnProfile}
                 onEditClick={() => navigate("/settings/edit-profile")}
                 onStyleBoardClick={() => navigate("/styleboard")}
@@ -162,7 +224,18 @@ const Profile = () => {
                 // Opens your chat with this user. Nothing is written until the first message is sent, so just looking at the chat doesn't add an empty one to their list.
                 onMessageClick={() => navigate(`/chat/${profile.username}`)}
               />
-              <ProfilePostGrid posts={posts} onPostClick={(post) => setSelectedPost(post)} />
+              <ProfilePostGrid posts={posts} hasMore={hasMore} onPostClick={(post) => setSelectedPost(post)} />
+
+              {/* Only shown while there's another page, same as the feed's end box. The button is the fallback for when loading on scroll fails. */}
+              {hasMore && (
+                <div className="profile-grid-end" ref={gridEndRef}>
+                  {loadMore ? (
+                    <LoadingSpinner size="sm" label="Loading more posts..." />
+                  ) : (
+                    <button className="profile-load-more" onClick={loadMorePosts}>Load more</button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

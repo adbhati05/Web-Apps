@@ -26,6 +26,25 @@ service cloud.firestore {
     	return s is string && s.matches('^[a-z0-9_]{3,16}$');
     }
 
+    // This function checks a piece's id (see PostPiece in src/types.ts): a short random string the app gives each piece on a post (newPieceId in src/utils/pieces.ts).
+    // Favorites and comments about a piece point at this id instead of the piece's position, since editing a post can remove a piece and shift the ones after it.
+    function isPieceId(s) {
+    	return s is string && s.matches('^[A-Za-z0-9]{1,32}$');
+    }
+
+    // This function checks whether a post's pieces include one with this id and name (used by favorites and comments about a piece). Rules have no loops, so each of the 8 possible positions is checked by hand, same as piecesValid.
+    // get('id', '') covers pieces saved before ids existed: they never match, since an id can't be empty.
+    function hasPiece(pieces, id, name) {
+    	return (pieces.size() > 0 && pieces[0].get('id', '') == id && pieces[0].name == name)
+      	|| (pieces.size() > 1 && pieces[1].get('id', '') == id && pieces[1].name == name)
+        || (pieces.size() > 2 && pieces[2].get('id', '') == id && pieces[2].name == name)
+        || (pieces.size() > 3 && pieces[3].get('id', '') == id && pieces[3].name == name)
+        || (pieces.size() > 4 && pieces[4].get('id', '') == id && pieces[4].name == name)
+        || (pieces.size() > 5 && pieces[5].get('id', '') == id && pieces[5].name == name)
+        || (pieces.size() > 6 && pieces[6].get('id', '') == id && pieces[6].name == name)
+        || (pieces.size() > 7 && pieces[7].get('id', '') == id && pieces[7].name == name);
+    }
+
     // This function checks that an image URL points at the app's own Storage bucket, inside the given folder for the given user (posts/{uid}/... or profile/{uid}/...).
     // Why it matters: post images and profile pictures load in every viewer's browser. Without this, a user could set either one to any URL on any site (a tracking pixel, for instance),
     // and every person who scrolled past their post would have their browser contact that site, leaking their IP address and when they looked. It also stops hotlinking off-site images into the feed.
@@ -73,21 +92,22 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isSignedIn() && request.query.limit <= 20;
 
-      // Create: only for yourself, with a known field set, both counters starting at zero, and a username you actually own.
+      // Create: only for yourself, with a known field set, every counter starting at zero, and a username you actually own.
       // getAfter() reads the usernames doc as it will be AFTER this batch commits, which is what ties this doc to the username claim sign-up writes in the same batch, so nobody can create a profile under a username they never claimed.
       allow create: if isSignedIn()
       							&& request.auth.uid == userId
-                    && request.resource.data.keys().hasOnly(['displayName', 'username', 'createdAt', 'bio', 'profilePicURL', 'followerCount', 'followingCount'])
+                    && request.resource.data.keys().hasOnly(['displayName', 'username', 'createdAt', 'bio', 'profilePicURL', 'followerCount', 'followingCount', 'postCount'])
                     && profileFieldsValid(request.resource.data)
                     && profilePicValid(request.resource.data)
                     && request.resource.data.username is string
                     && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid
                     && isNow(request.resource.data.createdAt)
                     && request.resource.data.followerCount == 0
-                    && request.resource.data.followingCount == 0;
+                    && request.resource.data.followingCount == 0
+                    && request.resource.data.postCount == 0;
 
       // The three update cases below are additive, same as the post's update cases: an update goes through if ANY ONE passes, so each one pins down its own field set.
-      // Update case #1: the owner editing their profile. Only displayName, bio and profilePicURL can move, so username (which has its own claim doc), createdAt and both counters stay frozen.
+      // Update case #1: the owner editing their profile. Only displayName, bio and profilePicURL can move, so username (which has its own claim doc), createdAt and the counters stay frozen.
       // The picture is only checked when it changes, so a profile with an older picture URL can still edit its bio.
       allow update: if isSignedIn()
       							&& request.auth.uid == userId
@@ -128,6 +148,16 @@ service cloud.firestore {
                     && request.resource.data.username is string
                     && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid
                     && !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username));
+
+      // Update case #5: post counter, moved by the owner when they create or delete a post (postService.createPost/deletePost), so the profile can show a real total even though its grid only loads one page of posts.
+      // Same caveat as the following counter (case #3): this doc's rules can't see which post was written, so it can't be bound to one. The other direction is closed: the posts create and delete rules require this counter to move in the same batch.
+      // get() with a fallback covers user docs made before postCount existed (they count as 0 until their first post, or until the count is backfilled).
+      allow update: if isSignedIn()
+      							&& request.auth.uid == userId
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['postCount'])
+                    && (request.resource.data.postCount == resource.data.get('postCount', 0) + 1
+                    		|| request.resource.data.postCount == resource.data.get('postCount', 0) - 1)
+                    && request.resource.data.postCount >= 0;
 
       // Delete: owner only (authService.deleteUser), and only together with their username claim, so a deleted profile can't leave its name locked forever (claims can never be overwritten).
       // Like deleting a post, this orphans the followers/following subcollections underneath.
@@ -221,7 +251,7 @@ service cloud.firestore {
 
         // Create: into your own archive only, as one of the two kinds.
         // Your own piece: it has to say it's from you, and can't claim to come from a post.
-        // A favorite: the doc ID has to be postId_pieceIndex (which is what stops favoriting the same piece twice, since an existing doc can't be overwritten), and the copy has to match the real post: same owner, same name at that index, and same details setting.
+        // A favorite: the doc ID has to be postId_pieceId (which is what stops favoriting the same piece twice, since an existing doc can't be overwritten), and the copy has to match the real post: same owner, a piece on it with this id and name, and same details setting.
         allow create: if isSignedIn()
         							&& request.auth.uid == userId
                       && pieceFieldsValid(request.resource.data)
@@ -232,13 +262,13 @@ service cloud.firestore {
                           && request.resource.data.fromUid == userId)
                         ||
                         (request.resource.data.source == 'favorite'
-                        	&& request.resource.data.keys().hasOnly(['name', 'price', 'size', 'materials', 'dateAcquired', 'hasDetails', 'source', 'fromUid', 'fromUsername', 'createdAt', 'postId', 'pieceIndex'])
+                        	&& request.resource.data.keys().hasOnly(['name', 'price', 'size', 'materials', 'dateAcquired', 'hasDetails', 'source', 'fromUid', 'fromUsername', 'createdAt', 'postId', 'pieceId'])
                           && request.resource.data.postId is string
-                          && request.resource.data.pieceIndex is int
-                          && pieceId == request.resource.data.postId + '_' + string(request.resource.data.pieceIndex)
+                          && isPieceId(request.resource.data.pieceId)
+                          && pieceId == request.resource.data.postId + '_' + request.resource.data.pieceId
                           && request.resource.data.fromUid == sourcePost().data.uid
                           && request.resource.data.hasDetails == sourcePost().data.hasDetails
-                          && request.resource.data.name == sourcePost().data.pieces[request.resource.data.pieceIndex].name)
+                          && hasPiece(sourcePost().data.pieces, request.resource.data.pieceId, request.resource.data.name))
                       );
 
         // Archived pieces can't be edited for now, only removed (and favorited/added again).
@@ -314,6 +344,14 @@ service cloud.firestore {
                     && (!existsAfter(ownerUserPath()) || getAfter(ownerUserPath()).data.username != username);
     }
 
+    // Collection-group queries on likes: one query across every "likes" subcollection at once (posts' and comments'), used by the feed to check "which of these posts have I liked?" once per page instead of once per post (postService.getLikedPostIds).
+    // The nested likes rules inside the posts block only cover one post's (or one comment's) likes, and a collection-group query is checked against this match instead, so it needs its own rule.
+    // Only list is allowed here. Reading a single like doc, and every write, still goes through the nested rules below.
+    // For a query, the rules check the query's filters rather than each result, so the query has to filter on uid == your own uid. That's what stops anyone from listing someone else's likes this way.
+    match /{path=**}/likes/{likeId} {
+    	allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Posts (and their likes and comments) can only be read by signed-in users. Every page that shows them is behind the login, so public reads would only serve scrapers.
     // Post creation is only possible for yourself (uid must match), the data that's inputted fulfills the post fields validation, and if the like/comment counts are initialized to 0.
     match /posts/{postId} {
@@ -332,7 +370,8 @@ service cloud.firestore {
           && d.commentCount is int;
       }
       
-      // This function checks one piece of a post: a map with only the five piece fields (see PieceDetail in src/types.ts), all strings.
+      // This function checks one piece of a post: a map with its id plus the five piece fields (see PostPiece in src/types.ts), all strings.
+      // The id is required, so every new or edited piece has one for favorites and comments to point at (the id uses the same regex-as-type-check trick as the name below).
       // The name is required (1-100 characters), and each detail is optional and capped at 100. These are the same caps as an archived piece, so any piece on a post can be favorited.
       // PostDescription always sends all five fields (empty strings for details that weren't filled in), which is why '' has to pass for the details.
       // Each field is checked with one regex instead of separate "is string" and size() checks, because rules can only evaluate so many expressions per request, and with 8 pieces
@@ -340,8 +379,9 @@ service cloud.firestore {
       // Same idea for the map check: keys() on anything that isn't a map is an error, so a piece that's a plain string (or a number) is denied.
       // (?s) lets . match line breaks as well, so a pasted value with a newline is still counted by length instead of being rejected outright.
       function pieceValid(p) {
-      	return p.keys().hasOnly(['name', 'price', 'size', 'materials', 'dateAcquired'])
-        	&& p.name.matches('(?s)^.{1,100}$')
+      	return p.keys().hasOnly(['id', 'name', 'price', 'size', 'materials', 'dateAcquired'])
+        	&& p.id.matches('^[A-Za-z0-9]{1,32}$')
+          && p.name.matches('(?s)^.{1,100}$')
           && pieceDetailsValid(p);
       }
 
@@ -371,6 +411,13 @@ service cloud.firestore {
       	return /databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid);
       }
 
+      // This function checks that the poster's postCount moves by delta in the same batch (getAfter vs get), the same pairing likeCountMoved uses for likeCount. Only the owner creates or deletes a post, so it's always the caller's own user doc.
+      // get() with a fallback covers user docs made before postCount existed.
+      function postCountMoved(delta) {
+      	let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+        return getAfter(userPath).data.get('postCount', 0) == get(userPath).data.get('postCount', 0) + delta;
+      }
+
       // This function fetches the path of this post, used by the likes and comments blocks below to check that the post's counters move with them.
       function postPath() {
       	return /databases/$(database)/documents/posts/$(postId);
@@ -387,7 +434,8 @@ service cloud.firestore {
                     && isNow(request.resource.data.createdAt)
                     && !('updatedAt' in request.resource.data)
                     && request.resource.data.likeCount == 0
-                    && request.resource.data.commentCount == 0;
+                    && request.resource.data.commentCount == 0
+                    && postCountMoved(1);
                     
       // The three update cases below are additive, meaning an update goes through if ANY ONE of them passes. That's why each one locks down the exact set of fields it allows to change (via diff/affectedKeys or by re-asserting the frozen values), otherwise the loosest rule would quietly cancel out the stricter ones.
       // Update case #1: post creator editing their own post's content. uid/username/createdAt are frozen (no reassigning posts, no backdating, no posing as someone else) and the counters cannot be tampered with in this case.
@@ -428,9 +476,9 @@ service cloud.firestore {
                     		|| request.resource.data.commentCount == resource.data.commentCount - 1)
                   	&& request.resource.data.commentCount >= 0;
                     
-    	// Delete: owner of post can only delete the post.
+    	// Delete: owner of post can only delete the post, with their postCount moving down by 1 in the same batch (postService.deletePost).
       // Deleting a post does NOT delete its likes/comments subcollections (a client can't delete a whole subcollection), so those docs are orphaned until the cleanup Cloud Function on the to-do list exists.
-      allow delete: if isSignedIn() && request.auth.uid == resource.data.uid;
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.uid && postCountMoved(-1);
 
       // The two blocks below MUST stay nested inside this posts block, since the real paths are posts/{postId}/likes/{uid} and posts/{postId}/comments/{commentId}. Sitting outside, they'd match top-level /likes and /comments collections that don't exist, and every subcollection read/write would be denied.
       // Being nested is also what puts postId in scope for the comments delete rule below.
@@ -471,16 +519,16 @@ service cloud.firestore {
         	return getAfter(postPath()).data.commentCount == get(postPath()).data.commentCount + delta;
         }
 
-        // This function handles validation for the optional piece a comment can be about (see CommentPiece in src/types.ts). It's a copy of one of the post's pieces, so the name and details setting have to match the post's piece at that index.
+        // This function handles validation for the optional piece a comment can be about (see CommentPiece in src/types.ts). It's a copy of one of the post's pieces, so the post has to have a piece with this id and name, and the details setting has to match.
         // The details get the same 0-100 character check as a post's pieces, so a comment can't carry a non-string detail (which would crash the piece when expanded) or an oversized one.
         // The get() on the post is the same doc commentCountMoved reads, so it doesn't cost an extra billed read.
         function commentPieceValid(d) {
         	return !('piece' in d)
           	|| (d.piece is map
-            	&& d.piece.keys().hasOnly(['pieceIndex', 'name', 'price', 'size', 'materials', 'dateAcquired', 'hasDetails'])
-              && d.piece.pieceIndex is int
+            	&& d.piece.keys().hasOnly(['pieceId', 'name', 'price', 'size', 'materials', 'dateAcquired', 'hasDetails'])
+              && isPieceId(d.piece.pieceId)
               && pieceDetailsValid(d.piece)
-              && d.piece.name == get(postPath()).data.pieces[d.piece.pieceIndex].name
+              && hasPiece(get(postPath()).data.pieces, d.piece.pieceId, d.piece.name)
               && d.piece.hasDetails == get(postPath()).data.hasDetails);
         }
 

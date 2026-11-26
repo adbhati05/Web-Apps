@@ -36,6 +36,34 @@
     margin: 0 auto;
 }
 
+/* The box under the grid, holding the spinner or the "Load more" button. Scrolling near it loads the next page (same as the feed's end box). */
+.profile-grid-end {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* The same underlined bold label as the feed's "Load more" button. */
+.profile-load-more {
+    margin: var(--space-xl) 0;
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: var(--font-size-md);
+    font-weight: bold;
+    text-decoration: underline;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.profile-load-more:hover {
+    transform: scale(var(--scale-hover));
+}
+
+.profile-load-more:active {
+    transform: scale(var(--scale-active));
+}
+
 /* Loading, error, and not-found messages. */
 .profile-message {
     margin: 0;

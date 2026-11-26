@@ -1,8 +1,5 @@
-/* 
-This file will contain two types of logging helpers: 
-- Debug logs which are only printed during development
-- Errors which always go through the function logError, which is the one place to plug in error reporting later.
-*/
+// This file contains two types of logging helpers: debug logs (logDebug), which are only printed during development,
+// and errors, which always go through logError, the one place to plug in error reporting later.
 
 // This env var is already set by Vite as true when "npm run dev" is invoked and false when "npm run build" is invoked.
 const isDev = import.meta.env.DEV;

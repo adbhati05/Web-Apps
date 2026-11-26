@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "emulators": "firebase emulators:start --only firestore,storage",
     "test:rules": "firebase emulators:exec --only firestore,storage \"cd eval && npx vitest run\"",
-    "deploy:rules": "npm run test:rules && firebase deploy --only firestore:rules,storage --project dev",
+    "deploy:rules": "npm run test:rules && firebase deploy --only firestore:rules,firestore:indexes,storage --project dev",
     "lines": "node info/count-lines.mjs"
   },
   "dependencies": {

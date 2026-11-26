@@ -1,4 +1,4 @@
-// Rules for Storage (rules/storage.rules): profile pictures in profile/{uid}/ and post photos in posts/{uid}/.
+// Rules for Storage (firebase/storage.rules): profile pictures in profile/{uid}/ and post photos in posts/{uid}/.
 import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { ref, uploadBytes, getBytes, listAll, deleteObject } from 'firebase/storage';

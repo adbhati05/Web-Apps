@@ -75,11 +75,8 @@
   /* Items inside dropdown menus (comment, message, and piece menus, the fit form's piece picker), so their hover highlight has the same slightly rounded corners everywhere. */
   --radius-menu-item: 6px;
 
-  /* Buttons and other controls */
-  /* Button heights. Every button in the app uses one of these three:
-     lg: main nav and form buttons (left side bar, top bar, sign in/up, add piece, create post, upload photo, settings options).
-     md: in-page action buttons and standalone icon buttons (profile header, edit profile form, posting a comment, like/comment, close/remove buttons, comment menu items).
-     sm: compact inline controls (comment like/menu buttons, comment edit/save). */
+  /* Buttons and other controls. Every button in the app uses one of the three heights below: lg for main nav and form buttons (left side bar, top bar, sign in/up, add piece, create post, upload photo, settings options),
+     md for in-page action buttons and standalone icon buttons (profile header, edit profile form, posting a comment, like/comment, close/remove buttons, comment menu items), and sm for compact inline controls (comment like/menu buttons, comment edit/save). */
   --button-height-sm: 20px;
   --button-height-md: 32px;
   --button-height-lg: 44px;

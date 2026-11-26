@@ -4,9 +4,8 @@ import { BsChevronDown } from 'react-icons/bs';
 import type { PieceDetail } from '../types';
 
 // This component is a single piece of an outfit, shown the same way everywhere pieces appear: on post cards, on comments about a piece, in the style board's archive, and inside planned fits.
-// The piece's name is a button that opens a small menu of actions (Favorite and Comment on a post, Remove in the archive, and so on), which whoever uses this component passes in.
-// A piece with details (price, size, materials, date acquired) also gets a chevron on the right that expands and collapses them, kept separate from the name so opening the menu and showing the details never get in each other's way.
-// It replaces the MUI accordion the post cards used before (which had the "bounce" when expanding), so it's a plain show/hide with no animation to bounce.
+// The piece's name is a button that opens a small menu of actions passed in by whoever uses this component (Favorite and Comment on a post, Remove in the archive, and so on). A piece with details (price, size, materials, date acquired) also gets a chevron on the right that expands and collapses them,
+// kept separate from the name so opening the menu and showing the details never get in each other's way. It's a plain show/hide with no animation, replacing the MUI accordion the post cards used before (which had the "bounce" when expanding).
 export interface PieceAction {
     label: string,
     onClick: () => void,

@@ -1,9 +1,39 @@
 // This will include all Firebase functionality for following/unfollowing users.
 // A follow is stored twice, once on each side (users/{target}/followers/{me} and users/{me}/following/{target}), so either user's list is one subcollection read. Both counters on the user docs move in the same batch, which the security rules require.
-import { doc, getDoc, getDocs, collection, writeBatch, increment, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, writeBatch, increment, serverTimestamp, query, orderBy, startAfter, limit } from 'firebase/firestore';
+import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
+import type { PostCursor } from './post.service';
 import type { Follow } from '../types';
+
+// How many follows one page of a followers/following list holds.
+export const FOLLOW_PAGE_SIZE = 20;
+
+// One page of a followers/following list, the same shape as a page of posts (cursor is the last follow's snapshot, null when the page is empty).
+export type FollowPage = {
+    follows: Follow[],
+    cursor: PostCursor | null,
+    hasMore: boolean
+};
+
+// Fetches one page of users/{uid}/{list} (followers or following), most recent follows first. Same cursor and FOLLOW_PAGE_SIZE + 1 approach as postService.getPosts.
+const getFollowPage = async (uid: string, list: 'followers' | 'following', cursor?: PostCursor): Promise<FollowPage> => {
+    const constraints: QueryConstraint[] = [
+        orderBy("createdAt", "desc"),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(FOLLOW_PAGE_SIZE + 1)
+    ];
+
+    const querySnapshot = await getDocs(query(collection(db, "users", uid, list), ...constraints));
+    const pageDocs = querySnapshot.docs.slice(0, FOLLOW_PAGE_SIZE);
+
+    return {
+        follows: pageDocs.map(doc => docData(doc) as Follow),
+        cursor: pageDocs[pageDocs.length - 1] ?? null,
+        hasMore: querySnapshot.docs.length > FOLLOW_PAGE_SIZE
+    };
+};
 
 export const followService = {
     // Checks whether myUid currently follows targetUid by looking for the doc in my own following subcollection.
@@ -45,15 +75,14 @@ export const followService = {
         return nowFollowing;
     },
 
-    // Fetches everyone who follows uid. Each Follow only holds a UID, so pair this with profileService.getProfilesByUids to show names and pictures.
-    async getFollowers(uid: string): Promise<Follow[]> {
-        const querySnapshot = await getDocs(collection(db, "users", uid, "followers"));
-        return querySnapshot.docs.map(doc => docData(doc) as Follow);
+    // Fetches one page of the people who follow uid. Each Follow only holds a UID, so pair this with profileService.getProfilesByUids to show names and pictures.
+    // Leave cursor out for the first page, then pass the previous page's cursor to get the next one (same as getPosts).
+    async getFollowers(uid: string, cursor?: PostCursor): Promise<FollowPage> {
+        return getFollowPage(uid, "followers", cursor);
     },
 
-    // Fetches everyone uid follows. Same shape as getFollowers.
-    async getFollowing(uid: string): Promise<Follow[]> {
-        const querySnapshot = await getDocs(collection(db, "users", uid, "following"));
-        return querySnapshot.docs.map(doc => docData(doc) as Follow);
+    // Fetches one page of the people uid follows. Same shape as getFollowers.
+    async getFollowing(uid: string, cursor?: PostCursor): Promise<FollowPage> {
+        return getFollowPage(uid, "following", cursor);
     }
 };

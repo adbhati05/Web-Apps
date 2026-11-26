@@ -1,11 +1,9 @@
 import { createContext, useState, useContext, useCallback, useMemo, useRef } from "react";
 import AlertStack from "../components/AlertStack";
 
-// This context replaces the browser's built-in alert() everywhere in the app with alerts in the app's own style (see AlertStack for how they look).
+// This context replaces the browser's built-in alert() everywhere in the app with alerts in the app's own style (see AlertStack). Same setup as UserAuthContext: App.tsx wraps the whole app in AlertProvider, so every page and component has access to it.
 // It covers both kinds of feedback: problems ("error"/"warning", something failed or hit a limit) and updates ("success", something was saved or changed). They're one system on purpose, since they look and behave the same way and only the type (and its icon color) differs.
-// Any component can call the useAlert() hook to get showAlert, then call showAlert("error", "Couldn't send your message.") (or "success", "warning", "info").
-// Alerts stack at the top of the screen and dismiss themselves after a few seconds, or right away with their X button.
-// Same setup as UserAuthContext: App.tsx wraps the whole app in AlertProvider, so every page and component has access to it.
+// Any component can call the useAlert() hook to get showAlert, then call showAlert("error", "Couldn't send your message.") (or "success", "warning", "info"). Alerts stack at the top of the screen and dismiss themselves after a few seconds, or right away with their X button.
 
 // The four kinds of alerts. Warning is for problems that don't stop anything (a slow upload, for instance), info is for neutral notices.
 export type AlertType = 'success' | 'error' | 'warning' | 'info';

@@ -17,3 +17,31 @@
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
 }
+
+/* The "Load more" button under the last post. It's styled as an underlined bold label (no button box), and grows on hover/click like the links on the sign-up/log-in cards. */
+.post-feed-load-more {
+    margin: var(--space-xl) 0;
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: var(--font-size-md);
+    font-weight: bold;
+    text-decoration: underline;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.post-feed-load-more:hover {
+    transform: scale(var(--scale-hover));
+}
+
+.post-feed-load-more:active {
+    transform: scale(var(--scale-active));
+}
+
+/* The box at the end of the feed, holding the spinner or the "Load more" button. Scrolling near it loads the next page. */
+.post-feed-end {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}

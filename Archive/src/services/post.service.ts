@@ -1,12 +1,37 @@
-// This will be include all Firebase functionality necessary for post operations.
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, increment, query, orderBy, where, serverTimestamp } from 'firebase/firestore';
+// This will include all Firebase functionality necessary for post operations.
+import { collection, doc, getDoc, getDocs, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, QueryConstraint, DocumentData } from 'firebase/firestore';
 import { db } from '../firebase';
 import { storageService } from './storage.service';
-import type { Post, Comment, CommentPiece, UserInfo, PieceDetail } from '../types';
+import type { Post, Comment, CommentPiece, UserInfo, PostPiece } from '../types';
 import { logError } from '../utils/logger';
 import { docData } from '../utils/timestamps';
 
-// TO-DO: Implement pagination (do research on this) for fetching posts in the future, especially as the number of posts grows. For now, I'll just fetch all posts and sort them by creation date.
+// Limits the number of posts fetched in one go for pagination. Should be kept at 30 or fewer, choosing 10 for now.
+export const FEED_PAGE_SIZE = 10;
+
+// Same idea as FEED_PAGE_SIZE for a profile's grid. A multiple of 3, so each page fills whole rows of the grid (there's no like lookup here, so the 30 cap doesn't apply).
+export const PROFILE_PAGE_SIZE = 12;
+
+// Same idea as FEED_PAGE_SIZE for a post's comments in the overlay. Also kept at 30 or fewer, since getLikedCommentIds uses the same "in" filter as getLikedPostIds.
+export const COMMENT_PAGE_SIZE = 20;
+
+// Keeping track of where each page of the feed ends via the last post's snapshot. startAfter in the next query will pick up right after it.
+export type PostCursor = QueryDocumentSnapshot<DocumentData>;
+
+// Initializing the PostPage type. cursor is null when the page comes back empty.
+export type PostPage = {
+    posts: Post[],
+    cursor: PostCursor | null,
+    hasMore: boolean
+};
+
+// One page of a post's comments, the same shape as PostPage (cursor is the last comment's snapshot, null when the page is empty).
+export type CommentPage = {
+    comments: Comment[],
+    cursor: PostCursor | null,
+    hasMore: boolean
+};
 
 // The fields on a post that its owner is allowed to edit after creation. Everything else (uid,
 // createdAt, the counters) is frozen by the security rules, so the service doesn't accept them either.
@@ -26,7 +51,7 @@ const notifyPostChange = (change: PostChange) => {
 export const postService = {
     async createPost(
         caption: string,
-        pieces: PieceDetail[],
+        pieces: PostPiece[],
         hasDetails: boolean,
         imageURL: string,
         userInfo: UserInfo
@@ -51,33 +76,53 @@ export const postService = {
         };
 
         // Save to Firestore. createdAt is the server's time (the rules accept nothing else), so nobody can date a post to pin it to the top of the feed.
-        await setDoc(postRef, { ...post, createdAt: serverTimestamp() });
+        // The poster's postCount goes up in the same batch, which the rules require (it's what the profile shows as the post total, since the grid only loads one page).
+        const batch = writeBatch(db);
+        batch.set(postRef, { ...post, createdAt: serverTimestamp() });
+        batch.update(doc(db, "users", userInfo.uid), { postCount: increment(1) });
+        await batch.commit();
 
         return post;
     },
 
-    async getPosts(): Promise<Post[]> {
-        // Note: For a real app, you'd use a query with ordering and pagination. Look into this for future improvements.
-        // Implementing basic fetch for now.
-        const q = query(collection(db, "posts"), orderBy("createdAt", "desc"));
-        const querySnapshot = await getDocs(q);
+    // Fetches one page of the feed by newest first. The cursor is left out on the first page to ensure that the previous page's cursor is used for the next page.
+    // The FEED_PAGE_SIZE + 1 fetch is a greedy way to see if there's another page to fetch (if that extra post exists, it's shown at the start of the next page).
+    async getPosts(cursor?: PostCursor): Promise<PostPage> {
+        const constraints: QueryConstraint[] = [
+            orderBy("createdAt", "desc"),
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(FEED_PAGE_SIZE + 1)
+        ];
 
-        return querySnapshot.docs.map(doc => ({ id: doc.id, ...docData(doc) } as Post));
+        // querySnapshot contains all the posts that match the query established by the constraints above. The slice() call below takes only the first FEED_PAGE_SIZE posts, leaving the extra one to indicate whether there's another page.
+        const querySnapshot = await getDocs(query(collection(db, "posts"), ...constraints));
+        const pageDocs = querySnapshot.docs.slice(0, FEED_PAGE_SIZE);
+
+        return {
+            posts: pageDocs.map(doc => ({ id: doc.id, ...docData(doc) } as Post)),
+            cursor: pageDocs[pageDocs.length - 1] ?? null,
+            hasMore: querySnapshot.docs.length > FEED_PAGE_SIZE
+        };
     },
 
-    // Fetches every post by one user, newest first (used by the profile page's grid).
-    // The sort happens here instead of with orderBy, since combining where() on one field with orderBy() on another needs a composite index created in the Firebase console. That's fine while a user's post count is small, revisit it alongside pagination.
-    async getPostsByUser(uid: string): Promise<Post[]> {
-        const q = query(collection(db, "posts"), where("uid", "==", uid));
-        const querySnapshot = await getDocs(q);
+    // Fetches one page of a user's posts, newest first (the profile page's grid). Same shape and cursor as getPosts, just filtered to one user.
+    // Filtering on uid and ordering by createdAt together needs a composite index (uid ascending, createdAt descending), which is in firebase/firestore.indexes.json. Firestore does the sorting now, so each page really is the next newest posts.
+    async getPostsByUser(uid: string, cursor?: PostCursor): Promise<PostPage> {
+        const constraints: QueryConstraint[] = [
+            where("uid", "==", uid),
+            orderBy("createdAt", "desc"),
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(PROFILE_PAGE_SIZE + 1)
+        ];
 
-        const posts = querySnapshot.docs.map(doc => ({ id: doc.id, ...docData(doc) } as Post));
+        const querySnapshot = await getDocs(query(collection(db, "posts"), ...constraints));
+        const pageDocs = querySnapshot.docs.slice(0, PROFILE_PAGE_SIZE);
 
-        // ISO timestamps sort alphabetically in the same order as chronologically, so a plain string comparison works (b before a gives newest first).
-        // This sorting is done to ensure that when this program is called when populating the profile page, the posts are displayed in the correct order (newest first).
-        posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-        return posts;
+        return {
+            posts: pageDocs.map(doc => ({ id: doc.id, ...docData(doc) } as Post)),
+            cursor: pageDocs[pageDocs.length - 1] ?? null,
+            hasMore: querySnapshot.docs.length > PROFILE_PAGE_SIZE
+        };
     },
 
     // Content-only updates by the post's owner. The security rules reject attempts to change uid/createdAt or the like/comment counters through this path, and the PostContentUpdate type keeps the client honest about that.
@@ -97,9 +142,12 @@ export const postService = {
     },
 
     async deletePost(post: Post): Promise<void> {
-        // Delete document from Firestore
+        // Delete document from Firestore, with the owner's postCount going down in the same batch (the rules require the pairing, same as createPost).
         // Note: this orphans the likes/comments subcollection docs (a client can't delete a wholesubcollection). They become unreachable garbage; proper cleanup needs a Cloud Function (see to-do.txt).
-        await deleteDoc(doc(db, "posts", post.id));
+        const batch = writeBatch(db);
+        batch.delete(doc(db, "posts", post.id));
+        batch.update(doc(db, "users", post.uid), { postCount: increment(-1) });
+        await batch.commit();
 
         // Tell the pages showing the post (the feed, the profile grid) to drop it.
         notifyPostChange({ type: 'deleted', postId: post.id });
@@ -122,10 +170,22 @@ export const postService = {
         };
     },
 
-    // Checks whether a user has liked a post, by checking the existence of their doc (doc ID = their UID) in the post's likes subcollection.
-    async hasLiked(postId: string, userId: string): Promise<boolean> {
-        const likeDoc = await getDoc(doc(db, "posts", postId, "likes", userId));
-        return likeDoc.exists();
+    // Checks which of the given posts a user has liked, in one query instead of one read per post (a read of a missing like doc still costs a read). Returns the IDs of the liked ones.
+    // collectionGroup searches every "likes" subcollection at once. Comment likes also live in subcollections called "likes", so the query is narrowed to the exact like paths for these posts (posts/{postId}/likes/{uid}, since a like's doc ID is the liker's UID).
+    // The uid filter is what the rules check before allowing the query (see the collection-group likes rule), and "in" takes at most 30 values, which is why FEED_PAGE_SIZE has to stay at 30 or fewer.
+    async getLikedPostIds(postIds: string[], userId: string): Promise<Set<string>> {
+        // "in" throws on an empty list, which an empty page would otherwise send.
+        if (postIds.length === 0) return new Set();
+
+        const q = query(
+            collectionGroup(db, "likes"),
+            where("uid", "==", userId),
+            where(documentId(), "in", postIds.map(postId => `posts/${postId}/likes/${userId}`))
+        );
+        const querySnapshot = await getDocs(q);
+
+        // A like's parent is the likes subcollection and that one's parent is the post, so parent.parent.id is the ID of the post that was liked.
+        return new Set(querySnapshot.docs.map(doc => doc.ref.parent.parent!.id));
     },
 
     // Toggles a like on a post and returns the NEW liked state (true = now liked). The like doc write and the counter change are committed in one atomic batch.
@@ -156,11 +216,23 @@ export const postService = {
         return nowLiked;
     },
 
-    // Fetches a post's comments (oldest first) from its comments subcollection.
-    async getComments(postId: string): Promise<Comment[]> {
-        const q = query(collection(db, "posts", postId, "comments"), orderBy("createdAt", "asc"));
-        const querySnapshot = await getDocs(q);
-        return querySnapshot.docs.map(doc => ({ id: doc.id, ...docData(doc) } as Comment));
+    // Fetches one page of a post's comments, oldest first. Works the same way as getPosts: leave cursor out for the first page, then pass the previous page's cursor to get the next one.
+    // Since comments are oldest first, each page moves forward in time (newer comments), and the COMMENT_PAGE_SIZE + 1 fetch is the same check for whether another page exists.
+    async getComments(postId: string, cursor?: PostCursor): Promise<CommentPage> {
+        const constraints: QueryConstraint[] = [
+            orderBy("createdAt", "asc"),
+            ...(cursor ? [startAfter(cursor)] : []),
+            limit(COMMENT_PAGE_SIZE + 1)
+        ];
+
+        const querySnapshot = await getDocs(query(collection(db, "posts", postId, "comments"), ...constraints));
+        const pageDocs = querySnapshot.docs.slice(0, COMMENT_PAGE_SIZE);
+
+        return {
+            comments: pageDocs.map(doc => ({ id: doc.id, ...docData(doc) } as Comment)),
+            cursor: pageDocs[pageDocs.length - 1] ?? null,
+            hasMore: querySnapshot.docs.length > COMMENT_PAGE_SIZE
+        };
     },
 
     // Adds a comment doc to the post's comments subcollection and bumps the denormalized counter in the same atomic batch (the rules require both together). Returns the new comment so the UI can append it without refetching.
@@ -187,10 +259,19 @@ export const postService = {
         return newComment;
     },
 
-    // Checks whether a user has liked a comment. Same existence check as hasLiked, just one level deeper (the like doc sits under the comment and its ID is the liker's UID).
-    async hasLikedComment(postId: string, commentId: string, userId: string): Promise<boolean> {
-        const likeDoc = await getDoc(doc(db, "posts", postId, "comments", commentId, "likes", userId));
-        return likeDoc.exists();
+    // Checks which of a post's comments a user has liked, in one query per page. Same collection-group query as getLikedPostIds, just with comment like paths (posts/{postId}/comments/{commentId}/likes/{uid}), which also keeps post likes out of the results.
+    async getLikedCommentIds(postId: string, commentIds: string[], userId: string): Promise<Set<string>> {
+        if (commentIds.length === 0) return new Set();
+
+        const q = query(
+            collectionGroup(db, "likes"),
+            where("uid", "==", userId),
+            where(documentId(), "in", commentIds.map(commentId => `posts/${postId}/comments/${commentId}/likes/${userId}`))
+        );
+        const querySnapshot = await getDocs(q);
+
+        // Same as getLikedPostIds: a like's parent.parent is the comment that was liked.
+        return new Set(querySnapshot.docs.map(doc => doc.ref.parent.parent!.id));
     },
 
     // Toggles a like on a comment and returns the NEW liked state (true = now liked). Same atomic batch pattern as toggleLike: the like doc and the comment's likeCount move together, which is what the security rules require.

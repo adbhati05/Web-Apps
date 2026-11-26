@@ -5,10 +5,11 @@ import type { Post } from '../types';
 // This component is the grid of a user's posts under the profile header, three square thumbnails per row like Instagram. Clicking one opens it in the PostOverlay (handled by the Profile page).
 interface ProfilePostGridProps {
     posts: Post[],
+    hasMore?: boolean, // Whether the profile has more posts to load. The "No posts yet" message waits for it to be false, so a grid whose loaded posts were all deleted doesn't claim the user has none.
     onPostClick: (post: Post) => void,
 }
 
-const ProfilePostGrid = ({ posts, onPostClick }: ProfilePostGridProps) => {
+const ProfilePostGrid = ({ posts, hasMore = false, onPostClick }: ProfilePostGridProps) => {
     return (
         <div className='profile-post-grid-container'>
             {/* Only one tab for now, but this is where Saved or Style Board tabs would sit later. */}
@@ -19,7 +20,7 @@ const ProfilePostGrid = ({ posts, onPostClick }: ProfilePostGridProps) => {
                 </div>
             </div>
 
-            {posts.length === 0 ? (
+            {posts.length === 0 && !hasMore ? (
                 <p className='profile-post-grid-message'>No posts yet.</p>
             ) : (
                 <div className='profile-post-grid'>

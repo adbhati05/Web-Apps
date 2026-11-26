@@ -4,9 +4,9 @@ import LoadingSpinner from './LoadingSpinner';
 import PostMenu from './PostMenu';
 import { isModalOpen } from './Modal';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { postService } from '../services/post.service';
+import { postService, type PostCursor } from '../services/post.service';
 import { profileService } from '../services/profile.service';
 import { copyPiece } from '../utils/pieces';
 import { useSignedInUser } from '../auth/UserAuthContext';
@@ -22,6 +22,32 @@ import { logError } from '../utils/logger';
 const formatDate = (dateStr: string): string => {
     const date = new Date(dateStr);
     return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+};
+
+// Fetches one page of a post's comments plus what the Comment components need: whether the signed-in user has liked each one, and each commenter's profile.
+// Same idea as fetchFeedPage in PostFeed: it's used for the first page and every page after it, so each page only looks up its own comments.
+// The post's author is looked up alongside the commenters for the overlay's header (it comes out of the profile cache when the feed already fetched it).
+const fetchCommentPage = async (postId: string, postAuthorUid: string, uid: string, cursor?: PostCursor) => {
+    const page = await postService.getComments(postId, cursor);
+
+    // The like lookup and the profile lookups don't depend on each other, so they run concurrently, same as the feed.
+    const [likedIds, pageAuthors] = await Promise.all([
+        postService.getLikedCommentIds(postId, page.comments.map(comment => comment.id), uid),
+        profileService.getProfilesByUids([postAuthorUid, ...page.comments.map(comment => comment.uid)])
+    ]);
+
+    const likedFlags: Record<string, boolean> = {};
+    page.comments.forEach(comment => { likedFlags[comment.id] = likedIds.has(comment.id); });
+
+    return { ...page, likedFlags, pageAuthors };
+};
+
+// Adds a page of comments to the ones already shown, skipping any that are already there, and keeps the list oldest first.
+// The sort matters because a comment you post goes straight onto the end of the list, even if newer pages haven't loaded yet, so those pages' comments have to slot in before it.
+const mergeComments = (loaded: CommentData[], page: CommentData[]): CommentData[] => {
+    const loadedIds = new Set(loaded.map(comment => comment.id));
+    return [...loaded, ...page.filter(comment => !loadedIds.has(comment.id))]
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 };
 
 // initialPieceIndex is set when the overlay was opened from a piece's Comment option, so the comment box starts with that piece attached.
@@ -44,8 +70,12 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     const [comments, setComments] = useState<CommentData[]>([]);
 
     // Which of the post's pieces the next comment is about (shown as a small label above the comment box with an X to remove it), or null for a regular comment.
-    const [attachedPieceIndex, setAttachedPieceIndex] = useState<number | null>(initialPieceIndex ?? null);
-    const attachedPiece = attachedPieceIndex !== null ? post.pieces[attachedPieceIndex] : undefined;
+    // It's kept as the piece's id rather than its position, so an edit made from the overlay's menu (which can remove pieces and shift the rest) can't swap in a different piece.
+    // A piece saved before ids existed has none, so it can't be attached and the overlay just opens with a regular comment box.
+    const [attachedPieceId, setAttachedPieceId] = useState<string | null>(
+        initialPieceIndex !== undefined ? initialPost.pieces[initialPieceIndex]?.id ?? null : null
+    );
+    const attachedPiece = attachedPieceId !== null ? post.pieces.find(piece => piece.id === attachedPieceId) : undefined;
 
     // The comment input, so clicking anywhere in the comment box (including on the piece label) puts the cursor in it.
     const commentInputRef = useRef<HTMLInputElement>(null);
@@ -61,25 +91,28 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
 
-    // Fetching the post's comments, plus (in parallel) whether the signed-in user has already liked each one.
+    // The same pagination state as the feed: where the last loaded page of comments ended, whether there's another page, and whether one is loading right now.
+    const [cursor, setCursor] = useState<PostCursor | null>(null);
+    const [hasMore, setHasMore] = useState(false);
+    const [loadMore, setLoadMore] = useState(false);
+
+    // True when loading another page failed, which pauses loading on scroll until the Load more button is clicked (same reason as the feed: otherwise it would keep retrying while the end is in view).
+    const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+
+    // The box at the end of the comment list. Scrolling near it loads the next page.
+    const commentsEndRef = useRef<HTMLDivElement>(null);
+
+    // Fetching the first page of the post's comments, plus whether the signed-in user has liked each one and the commenters' profiles.
     useEffect(() => {
         const fetchComments = async () => {
             try {
-                // Fetch the comments for the post, and if the user is signed in, check which ones they've liked.
-                const fetched = await postService.getComments(post.id);
+                const page = await fetchCommentPage(post.id, post.uid, currentUserId);
 
-                const likedFlags: Record<string, boolean> = {};
-                const flags = await Promise.all(
-                    fetched.map(comment => postService.hasLikedComment(post.id, comment.id, currentUserId))
-                );
-                fetched.forEach((comment, index) => { likedFlags[comment.id] = flags[index]; });
-
-                // The post's author is looked up alongside the commenters. Both come out of the profile cache when PostFeed already fetched them.
-                const fetchedAuthors = await profileService.getProfilesByUids([post.uid, ...fetched.map(comment => comment.uid)]);
-
-                setComments(fetched);
-                setLikedByMe(likedFlags);
-                setAuthors(fetchedAuthors);
+                setComments(page.comments);
+                setLikedByMe(page.likedFlags);
+                setAuthors(page.pageAuthors);
+                setCursor(page.cursor);
+                setHasMore(page.hasMore);
             } catch (error) {
                 // Shown in place of the list, so a failed load no longer looks like a post with no comments.
                 logError("Failed to load comments:", error);
@@ -90,6 +123,44 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
 
         fetchComments();
     }, [post.id, post.uid, currentUserId]);
+
+    // Fetches the next page of comments and adds it to the list. Same guard and failure handling as loadMorePosts in the feed: a failure shows an alert and leaves the loaded comments (and the Load more button) in place.
+    const loadMoreComments = useCallback(async () => {
+        if (loadMore || !hasMore || !cursor) return;
+
+        setLoadMore(true);
+        setLoadMoreFailed(false);
+        try {
+            const page = await fetchCommentPage(post.id, post.uid, currentUserId, cursor);
+
+            setComments(prev => mergeComments(prev, page.comments));
+            setLikedByMe(prev => ({ ...prev, ...page.likedFlags }));
+            setAuthors(prev => ({ ...prev, ...page.pageAuthors }));
+            setCursor(page.cursor);
+            setHasMore(page.hasMore);
+        } catch (error) {
+            logError("Failed to load more comments:", error);
+            showAlert('error', "Couldn't load more comments. Try again.");
+            setLoadMoreFailed(true);
+        }
+        setLoadMore(false);
+    }, [loadMore, hasMore, cursor, post.id, post.uid, currentUserId, showAlert]);
+
+    // Loads the next page when the end of the comment list is within 200px of view, the same IntersectionObserver setup as the feed.
+    // root is the comment list's own scroll box (.comment-list-container), since only the list scrolls inside the overlay.
+    useEffect(() => {
+        const commentsEnd = commentsEndRef.current;
+        if (!commentsEnd || !hasMore || loadMore || loadMoreFailed) return;
+
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            observer.disconnect();
+            loadMoreComments();
+        }, { root: commentsEnd.closest('.comment-list-container'), rootMargin: '0px 0px 200px 0px' });
+
+        observer.observe(commentsEnd);
+        return () => observer.disconnect();
+    }, [hasMore, loadMore, loadMoreFailed, loadMoreComments]);
 
     // Closing on Escape, and locking the page behind the overlay so it can't scroll while the modal is open, this ensures a good user experience.
     // The function returned at the end is the cleanup, which React runs when the overlay unmounts, so neither the listener nor the scroll lock outlives it.
@@ -119,7 +190,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
             // addComment returns the new comment, so it can be appended straight to the list instead of refetching all of them.
             // A comment about a piece carries a copy of that piece, which the rules check against the post. It's shown above the comment the same way the piece looks on the post.
             const piece: CommentPiece | undefined = attachedPiece && {
-                pieceIndex: attachedPieceIndex!,
+                pieceId: attachedPiece.id,
                 ...copyPiece(attachedPiece, post.hasDetails),
                 hasDetails: post.hasDetails
             };
@@ -132,7 +203,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
             setNewComment('');
 
             // The piece only applies to the comment it was attached for, so the next one starts as a regular comment.
-            setAttachedPieceIndex(null);
+            setAttachedPieceId(null);
         } catch (error) {
             // The typed comment stays in the box, so it can just be posted again.
             logError("Failed to add comment:", error);
@@ -227,7 +298,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                                 <div className='add-comment-piece'>
                                     <span className='add-comment-piece-label'>{attachedPiece.name}</span>
                                     {/* stopPropagation keeps the X's click from also focusing the text field through the box's onClick. */}
-                                    <button className='add-comment-piece-remove' onClick={(e) => { e.stopPropagation(); setAttachedPieceIndex(null); }} aria-label="Remove piece">
+                                    <button className='add-comment-piece-remove' onClick={(e) => { e.stopPropagation(); setAttachedPieceId(null); }} aria-label="Remove piece">
                                         <BsX />
                                     </button>
                                 </div>
@@ -258,23 +329,37 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                             <LoadingSpinner size="sm" label="Loading comments..." />
                         ) : loadError ? (
                             <p className='comment-list-message'>Couldn't load comments.</p>
-                        ) : comments.length === 0 ? (
+                        ) : comments.length === 0 && !hasMore ? (
+                            // Only empty if there's nothing left to load either, same as the feed. If every loaded comment was deleted but more exist, the end box below loads the next page.
                             <p className='comment-list-message'>No comments yet.</p>
                         ) : (
-                            comments.map((comment) => (
-                                <Comment
-                                    key={comment.id}
-                                    postId={post.id}
-                                    comment={comment}
-                                    author={authors[comment.uid]}
-                                    initiallyLiked={likedByMe[comment.id] || false}
-                                    currentUserId={currentUserId}
-                                    canEdit={currentUserId === comment.uid}
-                                    canDelete={currentUserId === comment.uid || currentUserId === post.uid}
-                                    onEdit={handleEditComment}
-                                    onDelete={handleDeleteComment}
-                                />
-                            ))
+                            <>
+                                {comments.map((comment) => (
+                                    <Comment
+                                        key={comment.id}
+                                        postId={post.id}
+                                        comment={comment}
+                                        author={authors[comment.uid]}
+                                        initiallyLiked={likedByMe[comment.id] || false}
+                                        currentUserId={currentUserId}
+                                        canEdit={currentUserId === comment.uid}
+                                        canDelete={currentUserId === comment.uid || currentUserId === post.uid}
+                                        onEdit={handleEditComment}
+                                        onDelete={handleDeleteComment}
+                                    />
+                                ))}
+
+                                {/* Only shown while there's another page, same as the feed's end box. The button is the fallback for when loading on scroll fails. */}
+                                {hasMore && (
+                                    <div className='comment-list-end' ref={commentsEndRef}>
+                                        {loadMore ? (
+                                            <LoadingSpinner size="sm" label="Loading more comments..." />
+                                        ) : (
+                                            <button className='comment-list-load-more' onClick={loadMoreComments}>Load more comments</button>
+                                        )}
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>

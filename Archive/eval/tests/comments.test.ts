@@ -1,7 +1,7 @@
 // Rules for posts/{postId}/comments/{commentId} and the comment's own likes subcollection.
-import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, increment } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, increment, collectionGroup, query, where, documentId } from 'firebase/firestore';
 import { startEnv, clearAll, stopEnv, as, anon, seed, now, minutesAgo, validComment, validLike, seedPost, likeInBatch, commentInBatch, deleteCommentInBatch } from './helpers';
 
 beforeAll(startEnv);
@@ -207,19 +207,35 @@ describe('posts/{postId}/comments/{commentId}/likes/{uid}', () => {
 
 // Comments about one specific piece of the post (picked with the piece's Comment option). The piece is a copy of the post's piece, checked against the real post.
 describe('comments about a piece', () => {
-    const pieces = [{ name: 'Black Denim Jacket', price: '$80', size: 'M', materials: 'Denim', dateAcquired: '' }];
-    const piece = { pieceIndex: 0, ...pieces[0], hasDetails: true };
+    const jacket = { name: 'Black Denim Jacket', price: '$80', size: 'M', materials: 'Denim', dateAcquired: '' };
+    const pieces = [{ id: 'jacket1', ...jacket }];
+    const piece = { pieceId: 'jacket1', ...jacket, hasDetails: true };
 
     beforeEach(() => seedPost(POST, 'alice', { commentCount: 1, pieces, hasDetails: true }));
 
     it('a comment about a piece of the post succeeds', () =>
         assertSucceeds(addComment('carol', { ...validComment('carol', COMMENT), piece })));
 
-    it('the piece name has to match the post\'s piece at that index', () =>
+    it('the piece name has to match the post\'s piece with that id', () =>
         assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece: { ...piece, name: 'Made-up Jacket' } })));
 
-    it('the piece index has to exist on the post', () =>
-        assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece: { ...piece, pieceIndex: 5 } })));
+    it('the piece id has to exist on the post', () =>
+        assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece: { ...piece, pieceId: 'missing1' } })));
+
+    // The whole point of ids: the piece is found wherever it sits in the list, so removing an earlier piece (which shifts this one) doesn't break comments about it.
+    it('the piece is found by id at any position (after an edit shifted it)', async () => {
+        await seedPost(POST, 'alice', { commentCount: 1, pieces: [{ id: 'shirt1', name: 'Shirt' }, { id: 'hat1', name: 'Hat' }, ...pieces], hasDetails: true });
+        await assertSucceeds(addComment('carol', { ...validComment('carol', COMMENT), piece }));
+    });
+
+    // A piece saved before ids existed has nothing to match, so it can't be commented on until its post is edited.
+    it('a piece without an id (an older post) cannot be commented on', async () => {
+        await seedPost(POST, 'alice', { commentCount: 1, pieces: [jacket], hasDetails: true });
+        await assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece }));
+    });
+
+    it('the old pieceIndex field is no longer accepted', () =>
+        assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece: { ...piece, pieceIndex: 0 } })));
 
     it('the details setting has to match the post', () =>
         assertFails(addComment('carol', { ...validComment('carol', COMMENT), piece: { ...piece, hasDetails: false } })));
@@ -236,5 +252,26 @@ describe('comments about a piece', () => {
     it('editing the comment cannot change its piece', async () => {
         await seed(db => setDoc(doc(db, 'posts', POST, 'comments', COMMENT), { ...validComment('bob', COMMENT), piece }));
         await assertFails(updateDoc(commentRef('bob'), { comment: 'edited', editedAt: now(), piece: { ...piece, name: 'Other' } }));
+    });
+});
+
+// The comment overlay's one-query-per-page like check (postService.getLikedCommentIds). Same collection-group query as the feed's, with comment like paths.
+describe('comment likes collection-group query (the overlay\'s like check)', () => {
+    // carol has liked comments c1 and c2, plus the post itself (a post like also lives in a "likes" subcollection).
+    beforeEach(() => seed(async db => {
+        await setDoc(doc(db, 'posts', POST, 'comments', 'c1'), validComment('bob', 'c1'));
+        await setDoc(doc(db, 'posts', POST, 'comments', 'c2'), validComment('bob', 'c2'));
+        await setDoc(doc(db, 'posts', POST, 'comments', 'c1', 'likes', 'carol'), validLike('carol'));
+        await setDoc(doc(db, 'posts', POST, 'comments', 'c2', 'likes', 'carol'), validLike('carol'));
+        await setDoc(doc(db, 'posts', POST, 'likes', 'carol'), validLike('carol'));
+    }));
+
+    it('you can check your own likes across a page of comments in one query (post likes left out)', async () => {
+        const snapshot = await assertSucceeds(getDocs(query(
+            collectionGroup(as('carol'), 'likes'),
+            where('uid', '==', 'carol'),
+            where(documentId(), 'in', ['c1', 'c2', 'c3'].map(commentId => `posts/${POST}/comments/${commentId}/likes/carol`))
+        )));
+        expect(snapshot.docs.map(like => like.ref.parent.parent!.id).sort()).toEqual(['c1', 'c2']);
     });
 });

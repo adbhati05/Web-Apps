@@ -6,6 +6,7 @@ import { useSignedInUser } from "../auth/UserAuthContext";
 import { ImageProcessingError } from "../services/storage.service";
 import { logError } from "../utils/logger";
 import { CAPTION_MAX, PIECES_MAX, PIECE_FIELD_MAX } from "../utils/limits";
+import { newPieceId } from "../utils/pieces";
 
 // TO-DO: SET UP TWO REACT COMPONENTS THAT WILL BE ERROR AND SUCCESS MESSAGES THAT WILL BE DISPLAYED WHENEVER THE USER ATTEMPTS AN OPERATION SUCH AS CREATING A POST.
 
@@ -117,6 +118,7 @@ const PostDescription = ({ imagePreview, onSuccess, onError }: PostDescriptionPr
     const piecesInfo = pieces.map((piece, index) => {
       const details = piecesDetails[index] || ["", "", "", ""];
       return {
+        id: newPieceId(), // Each piece gets its own id, which favorites and comments about the piece point at (see PostPiece in src/types.ts).
         name: piece,
         price: details[0],
         size: details[1],

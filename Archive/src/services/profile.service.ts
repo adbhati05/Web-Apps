@@ -10,11 +10,29 @@ import { docData } from '../utils/timestamps';
 // The fields on a user doc that its owner is allowed to edit. Everything else (username, createdAt, the counters) is frozen by the security rules, so the service doesn't accept them either.
 export type ProfileUpdate = Partial<Pick<UserInfo, 'displayName' | 'bio' | 'profilePicURL'>>;
 
-// Same idea as postCache in post.service. The feed and the comment overlay look up the author of every post/comment, so without this the same person would be fetched over and over.
+// The feed and the comment overlay look up the author of every post/comment, so without this the same person would be fetched over and over (every page of the feed reuses it).
 // Other users' edits won't show up until a reload (or a fresh fetch, see getProfileByUid), which is fine for pictures and names.
 const profileCache = new Map<string, UserInfo>();
 
+// The most profiles the cache holds. Scrolling a long feed keeps adding authors, so past this the oldest entries are dropped (a dropped profile is just fetched again if it's needed).
+const PROFILE_CACHE_MAX = 500;
+
+// Adds a profile to the cache, dropping the oldest entry once it's full. A Map remembers insertion order, so its first key is always the oldest one,
+// and deleting before setting moves a re-cached profile to the newest end, so profiles still in use aren't the ones dropped.
+const cacheProfile = (profile: UserInfo) => {
+    profileCache.delete(profile.uid);
+    profileCache.set(profile.uid, profile);
+    if (profileCache.size > PROFILE_CACHE_MAX) {
+        profileCache.delete(profileCache.keys().next().value!);
+    }
+};
+
 export const profileService = {
+    // Empties the profile cache. The auth context calls this on sign-out, so the next account to sign in on this tab doesn't start out with the previous account's lookups.
+    clearCache(): void {
+        profileCache.clear();
+    },
+
     // Listens to one user's doc and calls onChange with their profile whenever it changes (or null if the doc doesn't exist). Returns an unsubscribe function (usual protocol for listeners).
     // Auth context uses this for the signed-in user, so their profile shows up the moment sign-up completes, and any edit (Settings, a follow) updates the top bar and pages on its own.
     subscribeToUserInfo(uid: string, onChange: (userInfo: UserInfo | null) => void, onError: (error: Error) => void): () => void {
@@ -25,7 +43,7 @@ export const profileService = {
             const userInfo = docSnapshot.exists() ? ({ uid: docSnapshot.id, ...docData(docSnapshot) } as UserInfo) : null;
 
             // Keeping the cache in sync with the listener, so any author lookups elsewhere see the same values.
-            if (userInfo) profileCache.set(uid, userInfo);
+            if (userInfo) cacheProfile(userInfo);
             onChange(userInfo);
         }, onError);
     },
@@ -37,7 +55,7 @@ export const profileService = {
         }
 
         const profile = await authService.getUserInfo(uid);
-        if (profile) profileCache.set(uid, profile);
+        if (profile) cacheProfile(profile);
         return profile;
     },
 

@@ -358,6 +358,34 @@
     /* Same token as the date and the comment meta, so every bit of secondary text in this panel reads as one weight. */
 }
 
+/* The box at the end of the comment list, holding the spinner or the "Load more comments" button. Scrolling near it loads the next page (same as the feed's end box). */
+.comment-list-end {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* The same underlined bold label as the feed's "Load more" button, a size smaller to match the comment text. */
+.comment-list-load-more {
+    margin: var(--space-lg) 0;
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: var(--font-size-sm);
+    font-weight: bold;
+    text-decoration: underline;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.comment-list-load-more:hover {
+    transform: scale(var(--scale-hover));
+}
+
+.comment-list-load-more:active {
+    transform: scale(var(--scale-active));
+}
+
 /* Responsive: at tablet and below, the overlay becomes a comments-only sheet that rises from the bottom of the screen. */
 @media (max-width: 768px) {
     .post-overlay-backdrop {

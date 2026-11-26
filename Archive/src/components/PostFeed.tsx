@@ -2,14 +2,33 @@ import './PostFeed.css';
 import PostCard from './PostCard';
 import PostMenu from './PostMenu';
 import LoadingSpinner from './LoadingSpinner';
-import { postService } from '../services/post.service';
+import { postService, type PostCursor } from '../services/post.service';
 import { profileService } from '../services/profile.service';
 import { archiveService } from '../services/archive.service';
 import { useAlert } from '../alerts/AlertContext';
 import { useSignedInUser } from '../auth/UserAuthContext';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Post, UserInfo } from '../types';
 import { logError } from '../utils/logger';
+
+// Fetches one page of the feed plus what is needed to populate the corresponding PostCard components: whether the signed-in user has liked each post and each author's profile.
+// Used for the first page and every page after it, so each page is only concerned with looking up its own posts and authors (not the whole feed again).
+const fetchFeedPage = async (uid: string, cursor?: PostCursor) => { 
+    const page = await postService.getPosts(cursor);
+
+    // The like lookup and author look ups don't depend on each other, so they're being ran concurrently here.
+    // getLikedPostIds checks the whole page in one query (instead of one read per post), and hands back the IDs of the posts the user has liked.
+    const [likedIds, pageAuthors] = await Promise.all([
+        postService.getLikedPostIds(page.posts.map(post => post.id), uid),
+        profileService.getProfilesByUids(page.posts.map(post => post.uid))
+    ]);
+
+    // Turning the set of liked IDs into the post ID -> liked? map the cards read from (posts that aren't in the set weren't liked).
+    const likedFlags: Record<string, boolean> = {};
+    page.posts.forEach(post => { likedFlags[post.id] = likedIds.has(post.id); });
+
+    return { ...page, likedFlags, pageAuthors };
+}
 
 // This component fetches all posts from the database and displays them in the feed.
 // onPieceCommentClick is the Comment option in a piece's menu: it opens the post overlay like onCommentClick does, but with that piece attached to the comment box.
@@ -36,26 +55,32 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(false);
 
+    // Tracking where the last loaded page of posts ended. This variable is passed back to getPosts so it can fetch the next page.
+    // hasMore is the flag that determines whether or not there's another page to load.
+    const [cursor, setCursor] = useState<PostCursor | null>(null);
+    const [hasMore, setHasMore] = useState(false);
+
+    // This flag is true when a later page of posts is being fetched (unrelated to loading state set up above which is only for the first page).
+    const [loadMore, setLoadMore] = useState(false);
+
+    // This flag is true when the last attempt to load another page failed. In this case, the web app will pause loading on scroll until the "Load more" button is clicked.
+    // Without this in place, the feed would keep retrying (and showing alerts) for as long as its bottom is in view.
+    const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+
+    // Initializing a div ref to represent the end of the feed, scrolling near it is what triggers the next page of posts to load.
+    const feedEndRef = useRef<HTMLDivElement>(null);
+
     useEffect(() => {
-        // Defining and calling an async function to fetch all the posts via getPosts from postService and populate the posts state variable.
+        // This function leverages fetchFeedPage above to retrieve the first page of posts and their associated data, it then updates the necessary state variables accordingly.
         const fetchPosts = async () => {
             try {
-                const posts = await postService.getPosts();
+                const page = await fetchFeedPage(currentUserId);
 
-                // For each post, check (in parallel) whether the current user has a doc in its likes subcollection. 
-                // TO-DO: once pagination exists, a single collection-group query on likes (where uid == mine) could replace these per-post reads.
-                const likedFlags: Record<string, boolean> = {};
-                const flags = await Promise.all(
-                    posts.map(post => postService.hasLiked(post.id, currentUserId))
-                );
-                posts.forEach((post, index) => { likedFlags[post.id] = flags[index]; });
-
-                // getProfilesByUids never throws (failed lookups are just skipped), so a missing profile only means that card falls back to the placeholder picture.
-                const postAuthors = await profileService.getProfilesByUids(posts.map(post => post.uid));
-
-                setPosts(posts);
-                setLikedByMe(likedFlags);
-                setAuthors(postAuthors);
+                setPosts(page.posts);
+                setLikedByMe(page.likedFlags);
+                setAuthors(page.pageAuthors);
+                setCursor(page.cursor);
+                setHasMore(page.hasMore);
                 setLoading(false);
             } catch (error) {
                 // Before, a failed fetch looked exactly like an empty feed. Now it's logged and the feed says so.
@@ -80,11 +105,57 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
         });
     }, []);
 
+    // This function fetches the next page of posts after the last one has been loaded and appends them to the feed. The guard is in place to stop it from running twice at once or when there's nothing left.
+    // A failure only shows an alert; the posts already loaded state and hasMore is unchanged so it can be tried again.
+    const loadMorePosts = useCallback(async () => {
+        if (loadMore || !hasMore || !cursor) return;
+
+        setLoadMore(true);
+        setLoadMoreFailed(false);
+        try {
+            const page = await fetchFeedPage(currentUserId, cursor);
+
+            // Each setter takes the previous value (prev) and adds the new page to it, rather than replacing it.
+            // Posts already in the feed are skipped, so a post can never show up twice (React also needs each card's key to be unique).
+            setPosts(prev => {
+                const loadedIds = new Set(prev.map(post => post.id));
+                return [...prev, ...page.posts.filter(post => !loadedIds.has(post.id))];
+            });
+            setLikedByMe(prev => ({ ...prev, ...page.likedFlags }));
+            setAuthors(prev => ({ ...prev, ...page.pageAuthors }));
+            setCursor(page.cursor);
+            setHasMore(page.hasMore);
+        } catch (error) {
+            logError("Failed to load more posts:", error);
+            showAlert('error', "Couldn't load more posts. Try again.");
+            setLoadMoreFailed(true);
+        }
+        setLoadMore(false);
+    }, [loadMore, hasMore, cursor, currentUserId, showAlert]);
+
+    // This hook sets up an intersection observer on the feed's end div, which triggers loadMorePosts when the end of the feed is within 400px of view (that way it's there before the user reaches it).
+    useEffect(() => {
+        const feedEnd = feedEndRef.current;
+        if (!feedEnd || !hasMore || loadMore || loadMoreFailed) return;
+
+        // root here is the feed's own scroll box (see Home.css), since the feed scrolls inside it rather than with the page.
+        // The disconnect() call is necessary to stop the observer from firing again after the first time, since loadMorePosts will cause a re-render and the observer will be re-created.
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            observer.disconnect();
+            loadMorePosts();
+        }, { root: feedEnd.closest('.post-feed'), rootMargin: '0px 0px 400px 0px' });
+        
+        observer.observe(feedEnd);
+        return () => observer.disconnect();
+    }, [hasMore, loadMore, loadMoreFailed, loadMorePosts]);
+
     // The Favorite option in a piece's menu: copies that piece into the signed-in user's style board archive.
     // The archive shows who the piece is from, so the post author's live username is used when their profile has loaded (same as the card's header), falling back to the one stored on the post.
     const handlePieceFavorite = async (post: Post, pieceIndex: number) => {
         try {
-            const added = await archiveService.favoritePiece(currentUserId, post, pieceIndex, authors[post.uid]?.username ?? post.username);
+            // pieceIndex is only the piece's position in the card being shown. The archive (and the rules) identify it by the piece's own id from here on.
+            const added = await archiveService.favoritePiece(currentUserId, post, post.pieces[pieceIndex], authors[post.uid]?.username ?? post.username);
             showAlert(added ? 'success' : 'info', added ? "Added to your archive." : "That piece is already in your archive.");
         } catch (error) {
             logError("Failed to favorite piece:", error);
@@ -101,7 +172,8 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
     // Loading, error, and empty feeds each get their own message instead of a blank feed.
     if (loading) return <LoadingSpinner label="Loading posts..." />;
     if (error) return <p className="post-feed-message">Couldn't load posts. Try reloading the page.</p>;
-    if (posts.length === 0) return <p className="post-feed-message">No posts yet. Be the first to share a fit!</p>;
+    // The feed is only empty if there's nothing left to load either. If every loaded post was deleted but more exist, the feed end below is all that renders, and the observer loads the next page right away.
+    if (posts.length === 0 && !hasMore) return <p className="post-feed-message">No posts yet. Be the first to share a fit!</p>;
 
     return (
         <div className="post-feed-container">
@@ -125,6 +197,20 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
                     menu={post.uid === currentUserId ? <PostMenu post={post} /> : undefined}
                 />
             ))}
+
+            {/* Only shown while there's another page. The button is the fallback for when loading on scroll fails.*/}
+            {hasMore && (
+                <div className="post-feed-end" ref={feedEndRef}>
+                    {loadMore ? (
+                        <LoadingSpinner size="sm" label="Loading more posts..." />
+                    ) : (
+                        <button className="post-feed-load-more" onClick={loadMorePosts}>Load more</button>
+                    )}
+                </div>
+            )}
+
+            {/* Shown under the last post once every page has been loaded. */}
+            {!hasMore && <p className="post-feed-message">You're all caught up.</p>}
         </div>
     );
 }

@@ -31,11 +31,8 @@ interface AuthContextData {
 };
 
 // Setting up possible states for the auth context data, which will be used to prevent a sign-up race condition where new accounts start with null userInfo.
-// 'loading' - Firebase hasn't determined who's signed in yet or the profile is still loading
-// 'signedOut' - No user is signed in
-// 'ready' - User is signed in and the profile (userInfo) is loaded
-// 'noProfile' - User is signed in but the profile (userInfo) is not found
-// 'error' - Profile couldn't be loaded
+// 'loading': Firebase hasn't determined who's signed in yet, or the profile is still loading. 'signedOut': no user is signed in. 'ready': the user is signed in and their profile (userInfo) is loaded.
+// 'noProfile': the user is signed in but their profile isn't found. 'error': the profile couldn't be loaded.
 export type AuthContextState = 'loading' | 'signedOut' | 'ready' | 'noProfile' | 'error';
 
 // Initializing UserAuthContext with undefined as it will be populated later.
@@ -69,7 +66,9 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
             setUser(currentUser);
 
             // If no user is signed in, userInfo and status is set accordingly.
+            // The profile cache is cleared too, so another account signing in on this tab starts fresh (this also covers account deletion, which signs the user out).
             if (!currentUser) {
+                profileService.clearCache();
                 setUserInfo(null);
                 setStatus('signedOut');
                 return;

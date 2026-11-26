@@ -4,7 +4,7 @@
 import { USERNAME_MIN, USERNAME_MAX } from './limits';
 
 // Usernames are 3-16 characters long (USERNAME_MIN/MAX in src/utils/limits.ts) and can only contain A-Z, a-z, 0-9, and underscores.
-// The length limits and allowed characters mirror the usernames create rule in rules/firestore.rules, so in case these limits ever change, both the front-end and back-end will need to be updated together.
+// The length limits and allowed characters mirror the usernames create rule in firebase/firestore.rules, so in case these limits ever change, both the front-end and back-end will need to be updated together.
 
 // Note that the regex here allows A-Z while the rule enforces a-z, that's because the app lowercases the name before saving it to Firestore so the rule only ever sees the lowercased form.
 export function getUsernameError(username: string): string | null {

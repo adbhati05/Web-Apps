@@ -8,7 +8,7 @@ beforeAll(startEnv);
 beforeEach(clearAll);
 afterAll(stopEnv);
 
-const validUser = (username: string) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0 });
+const validUser = (username: string) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
 
 // A message doc's fields, and the preview the chat doc carries for it (the same fields plus which message it's a copy of).
 // createdAt is now() (serverTimestamp) for anything being sent, or a fixed Timestamp for seeded messages, hence unknown.

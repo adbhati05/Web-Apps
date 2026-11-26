@@ -8,7 +8,7 @@ beforeAll(startEnv);
 beforeEach(clearAll);
 afterAll(stopEnv);
 
-const validUser = (username: string) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0 });
+const validUser = (username: string) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
 const followDoc = (uid: string) => ({ uid, createdAt: now() });
 
 // Mirrors followService.toggleFollow: both follow docs and both counters in one batch. Anything in `skip` is left out of the batch, so a test can drop one of the four writes and prove the rules notice.

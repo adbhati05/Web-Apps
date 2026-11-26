@@ -67,13 +67,14 @@ Design tokens (colors, type scale, a 5px-based spacing scale, radii, three butto
 
 ```
 Archive/
-├── rules/
-│   ├── firestore.rules      # Firestore security rules (source of truth, mirrored into the console)
-│   └── storage.rules        # Storage security rules
+├── firebase/
+│   ├── firestore.rules      # Firestore security rules (source of truth, deployed with npm run deploy:rules)
+│   ├── storage.rules        # Storage security rules
+│   └── firestore.indexes.json   # Composite index + field overrides the queries need
 ├── eval/
 │   ├── vitest.config.ts
 │   └── tests/               # Firestore rules tests (run on the local emulator)
-├── firebase.json / .firebaserc   # Emulator config, points at rules/
+├── firebase.json / .firebaserc   # Firebase CLI config (stays at the root, where the CLI looks for it), points at firebase/
 ├── src/
 │   ├── alerts/              # AlertContext: useAlert().showAlert(type, message), the app-wide alerts
 │   ├── auth/                # UserAuthContext, ProtectedRoutes, Login/SignUp cards
@@ -131,7 +132,7 @@ Storage paths are `posts/{uid}/{timestamp}.jpg` and `profile/{uid}/{timestamp}.j
 
 ## Security rules
 
-`rules/firestore.rules` and `rules/storage.rules` are the source of truth. The Firebase CLI is installed as a dev dependency for the emulator, but `.firebaserc` only points at the demo project, so after any change the rules are still pasted into the Firebase console and published by hand. Any service-layer change to a document shape or write pattern has to land in the rules at the same time, since the rules validate exact field sets on every write.
+`firebase/firestore.rules` and `firebase/storage.rules` are the source of truth. The Firebase CLI is installed as a dev dependency for the emulator, but `.firebaserc` only points at the demo project, so after any change the rules are still pasted into the Firebase console and published by hand. Any service-layer change to a document shape or write pattern has to land in the rules at the same time, since the rules validate exact field sets on every write.
 
 Highlights:
 
@@ -166,7 +167,7 @@ VITE_FIREBASE_APP_ID=
 VITE_FIREBASE_MEASUREMENT_ID=
 ```
 
-Paste `rules/firestore.rules` and `rules/storage.rules` into the Firebase console and publish them. Then:
+Paste `firebase/firestore.rules` and `firebase/storage.rules` into the Firebase console and publish them. Then:
 
 ```sh
 npm run dev       # Vite dev server
@@ -184,7 +185,7 @@ npm run test:rules   # starts the emulators, runs eval/tests/*.test.ts, shuts th
 npm run emulators    # just the emulators, for running vitest in watch mode from eval/
 ```
 
-`firebase.json` and `.firebaserc` at the project root configure the emulator and point it at `rules/`. The project ID there is `demo-archive`: the `demo-` prefix tells the CLI the project doesn't exist online, so no login is needed and nothing can reach production. Tests live in `eval/tests/`, one file per area (users, posts, comments, follows, chats, style board, Storage), and each one acts as specific users and asserts what the rules allow or deny. There are no component or end-to-end tests yet.
+`firebase.json` and `.firebaserc` at the project root configure the emulator and point it at `firebase/`. The project ID there is `demo-archive`: the `demo-` prefix tells the CLI the project doesn't exist online, so no login is needed and nothing can reach production. Tests live in `eval/tests/`, one file per area (users, posts, comments, follows, chats, style board, Storage), and each one acts as specific users and asserts what the rules allow or deny. There are no component or end-to-end tests yet.
 
 ---
 

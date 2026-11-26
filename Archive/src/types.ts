@@ -14,6 +14,7 @@ export interface UserInfo {
     bio?: string; // Optional since sign-up doesn't set it, profile editing will.
     followerCount?: number; // Denormalized counts of the followers/following subcollections, kept in sync by the security rules like the post counters.
     followingCount?: number; // Both are set to 0 at sign-up, but stay optional since user docs made before this change don't have them yet.
+    postCount?: number; // Denormalized count of the user's posts, moved with each post created or deleted (the rules require it). The profile shows this, since its grid only loads one page of posts. Optional for the same reason as the two above.
 }
 
 // This will represent each details object that contains information such as name, price, size, materials, etc.
@@ -25,6 +26,13 @@ export interface PieceDetail {
     dateAcquired?: string;
 }
 
+// A piece as it's stored on a post: its fields plus an id (a short random string from newPieceId in src/utils/pieces.ts).
+// Favorites and comments about a piece point at this id rather than the piece's position in the list, since editing a post can remove a piece and shift the ones after it.
+// Pieces saved before ids existed don't have one until their post is edited (EditPostOverlay gives them one), which is why code reading an old post can't assume it's there.
+export interface PostPiece extends PieceDetail {
+    id: string;
+}
+
 // This will represent each post in the database.
 // Likes and comments live in subcollections (posts/{id}/likes and posts/{id}/comments) so a popular post can't blow past Firestore's 1MiB document limit and the feed doesn't download every like/comment.
 // The post doc only carries denormalized counters, which the security rules keep in sync with the subcollections.
@@ -33,7 +41,7 @@ export interface Post {
     uid: string; // Which user this post belongs to.
     username: string; // Display name or username of the poster.
     caption: string;
-    pieces: PieceDetail[]; // Array of details objects.
+    pieces: PostPiece[]; // Array of details objects, each with its own id.
     hasDetails: boolean; // Will be used to render different post cards whether the post has details or not.
     createdAt: string;
     updatedAt?: string;
@@ -63,9 +71,10 @@ export interface Comment {
 }
 
 // A copy of the post's piece that a comment is about, shown above the comment in the same shape as the piece on the post.
-// pieceIndex is which of the post's pieces it is, which is what the rules check the copy against. Comments can't be edited to change it.
+// pieceId is which of the post's pieces it is (see PostPiece), which is what the rules check the copy against. Comments can't be edited to change it.
+// (Comments made before piece ids existed stored a pieceIndex instead. The comment only ever shows its own copy, so those still display fine.)
 export interface CommentPiece extends PieceDetail {
-    pieceIndex: number;
+    pieceId: string;
     hasDetails: boolean; // Copied from the post, so the comment shows the piece as an expandable one only if the post did.
 }
 
@@ -117,9 +126,8 @@ export interface Message {
 }
 
 // This will represent each doc in a user's archive (users/{uid}/archive/{pieceId}), the list of pieces in the right side bar of their style board.
-// A piece gets there two ways: favoriting it from someone's post (source "favorite"), or adding one of your own (source "own").
-// It's a copy of the piece rather than a link to the post, so the archive doesn't break if the post changes or is deleted.
-// A favorite's doc ID is postId_pieceIndex, which is what stops the same piece from being favorited twice. Your own pieces get an auto-generated ID.
+// A piece gets there two ways: favoriting it from someone's post (source "favorite"), or adding one of your own (source "own"). It's a copy of the piece rather than a link to the post, so the archive doesn't break if the post changes or is deleted.
+// A favorite's doc ID is postId_pieceId, which is what stops the same piece from being favorited twice. Your own pieces get an auto-generated ID.
 export interface ArchivedPiece extends PieceDetail {
     id: string; // The doc ID. Not stored as a field, it's filled in from the doc when reading.
     hasDetails: boolean; // Whether the piece came with details (price, size, etc.), which decides whether it's shown as an expandable piece.
@@ -127,7 +135,7 @@ export interface ArchivedPiece extends PieceDetail {
     fromUid: string; // Who the piece is from: the post's owner for a favorite, yourself for your own.
     fromUsername: string; // Their username when the piece was added, shown under the piece's name.
     postId?: string; // Favorites only: which post (and which of its pieces) this came from.
-    pieceIndex?: number;
+    pieceId?: string;
     createdAt: string;
 }
 
