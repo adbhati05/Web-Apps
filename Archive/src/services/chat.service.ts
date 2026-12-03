@@ -6,7 +6,7 @@ import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
 import type { Chat, Message, MessageReply } from '../types';
 
-// How many of the most recent messages a chat loads. Older ones need pagination (see the to-do list).
+// How many of the most recent messages a chat loads. Older ones need pagination (see planning/brainstorming.txt).
 const MESSAGE_LIMIT = 50;
 
 // How long after sending a message its sender can still edit it. The rules enforce the same window, this is just so the UI can hide the Edit option once it's passed.

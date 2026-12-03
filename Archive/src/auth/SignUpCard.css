@@ -30,7 +30,7 @@
     font-weight: bold;
 }
 
-/* The next three rule sets are dedicated to making the input bars look aesthetic even when the user hovers over them or clicks on them. */
+/* The input bars and their focus/autofill rule sets below. They look and behave like every other input in the app (Settings, the post form): white, the same inner spacing, and no hover or focus change. */
 .sign-up-input-bar {
     font-size: var(--font-size-lg);
     height: var(--input-height);
@@ -38,21 +38,26 @@
     background-color: var(--color-bg);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
-    padding: var(--space-sm);
-}
-
-/* Only the placeholder is italic, so what the user types shows in normal text. */
-.sign-up-input-bar::placeholder {
-    font-style: italic;
-}
-
-.sign-up-input-bar:hover {
-    background-color: var(--color-muted-bg-hover);
+    padding: var(--space-sm) var(--space-md);
 }
 
 .sign-up-input-bar:focus {
     outline: none;
-    border: var(--border-width) solid var(--color-border);
+    /* Matching every other input in the app: no hover or focus change, just the browser's default blue focus ring dropped. */
+}
+
+/* Same autofill override as the post form: picking a saved entry from the browser's dropdown tints the field (light blue in Chrome, yellow in Firefox), and background-color is ignored there, so a large inset shadow paints over it. */
+.sign-up-input-bar:-webkit-autofill,
+.sign-up-input-bar:-webkit-autofill:hover,
+.sign-up-input-bar:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-bg) inset;
+    box-shadow: 0 0 0 1000px var(--color-bg) inset;
+    -webkit-text-fill-color: var(--color-text);
+}
+
+/* Kept in its own rule set since a browser that doesn't know one selector throws out the whole list. */
+.sign-up-input-bar:autofill {
+    box-shadow: 0 0 0 1000px var(--color-bg) inset;
 }
 
 /* The rule sets below ensure that the password rules are in a small font and spaced closely together vertically. */

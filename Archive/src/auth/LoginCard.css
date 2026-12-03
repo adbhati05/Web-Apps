@@ -25,7 +25,7 @@
     margin-bottom: var(--space-2xl);
 }
 
-/* The next three rule sets are dedicated to making the input bars look aesthetic even when the user hovers over them or clicks on them. */
+/* The input bars and their focus/autofill rule sets below. They look and behave like every other input in the app (Settings, the post form): white, the same inner spacing, and no hover or focus change. */
 .login-input-bar {
     font-size: var(--font-size-lg);
     height: var(--input-height);
@@ -33,21 +33,26 @@
     background-color: var(--color-bg);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
-    padding: var(--space-sm);
-}
-
-/* Only the placeholder is italic, so what the user types shows in normal text. */
-.login-input-bar::placeholder {
-    font-style: italic;
-}
-
-.login-input-bar:hover {
-    background-color: var(--color-muted-bg-hover);
+    padding: var(--space-sm) var(--space-md);
 }
 
 .login-input-bar:focus {
     outline: none;
-    border: var(--border-width) solid var(--color-border);
+    /* Matching every other input in the app: no hover or focus change, just the browser's default blue focus ring dropped. */
+}
+
+/* Same autofill override as the post form: picking a saved entry from the browser's dropdown tints the field (light blue in Chrome, yellow in Firefox), and background-color is ignored there, so a large inset shadow paints over it. */
+.login-input-bar:-webkit-autofill,
+.login-input-bar:-webkit-autofill:hover,
+.login-input-bar:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-bg) inset;
+    box-shadow: 0 0 0 1000px var(--color-bg) inset;
+    -webkit-text-fill-color: var(--color-text);
+}
+
+/* Kept in its own rule set since a browser that doesn't know one selector throws out the whole list. */
+.login-input-bar:autofill {
+    box-shadow: 0 0 0 1000px var(--color-bg) inset;
 }
 
 /* The "Forgot password?" link under the password field, which opens the reset popup. It's styled as bold text (no button box) in the same size as the sign-up message, and grows on hover/click like the sign-up link. */

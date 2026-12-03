@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import LoadingSpinner from './LoadingSpinner';
 import type { Chat, UserInfo } from '../types';
 
-// TO-DO: Searching for any user to message (not just people you follow) once user search exists (see the to-do list).
+// TO-DO: Searching for any user to message (not just people you follow) once user search exists (see planning/brainstorming.txt).
 
 // This component is the right side bar of the Chat page: everyone you can message, similar to Instagram's DM list.
 // Your existing chats come first (most recent activity at the top, unread ones bolded with a dot), then everyone you follow that you haven't messaged yet.

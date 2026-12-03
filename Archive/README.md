@@ -147,48 +147,6 @@ Highlights:
 
 ---
 
-## Getting started
-
-**Prerequisites:** Node 18+, a Firebase project with Auth (email/password), Firestore, and Storage enabled.
-
-```sh
-npm install
-```
-
-Create `.env.development` (and `.env.production` for builds) in `Archive/` with your Firebase web app config. These files are gitignored.
-
-```
-VITE_FIREBASE_API_KEY=
-VITE_FIREBASE_AUTH_DOMAIN=
-VITE_FIREBASE_PROJECT_ID=
-VITE_FIREBASE_STORAGE_BUCKET=
-VITE_FIREBASE_MESSAGING_SENDER_ID=
-VITE_FIREBASE_APP_ID=
-VITE_FIREBASE_MEASUREMENT_ID=
-```
-
-Paste `firebase/firestore.rules` and `firebase/storage.rules` into the Firebase console and publish them. Then:
-
-```sh
-npm run dev       # Vite dev server
-npm run build     # tsc -b, then a production build into dist/
-npm run preview   # serve the production build locally
-npm run lint      # ESLint
-```
-
-### Testing
-
-The security rules have a test suite that runs against the local Firebase Emulator, so nothing touches the real project. Java is required (the Firestore and Storage emulators are jars, downloaded on first run).
-
-```sh
-npm run test:rules   # starts the emulators, runs eval/tests/*.test.ts, shuts them down
-npm run emulators    # just the emulators, for running vitest in watch mode from eval/
-```
-
-`firebase.json` and `.firebaserc` at the project root configure the emulator and point it at `firebase/`. The project ID there is `demo-archive`: the `demo-` prefix tells the CLI the project doesn't exist online, so no login is needed and nothing can reach production. Tests live in `eval/tests/`, one file per area (users, posts, comments, follows, chats, style board, Storage), and each one acts as specific users and asserts what the rules allow or deny. There are no component or end-to-end tests yet.
-
----
-
 ## Currently in development
 
 **A full app audit**: going through styling, behavior, and functionality to fix anything inconsistent or broken, before the next round of features and optimizations (Cloud Functions, pagination, and any API integrations).

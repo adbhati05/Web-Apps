@@ -278,7 +278,7 @@ describe('posts/{postId} update: comment counter', () => {
     beforeEach(() => seedPost(POST, 'alice'));
 
     // This pins the known gap: the comment id is client-generated, so the rules can't tie the counter to a comment doc the way they tie likeCount to the like doc.
-    // If this test ever starts failing, the Cloud Function from to-do Section 3 has probably landed and the rule should be tightened to match.
+    // If this test ever starts failing, the comment counter Cloud Function from to-do.txt Phase D has probably landed and the rule should be tightened to match.
     it('+1 succeeds on its own (not bound to a comment doc, see to-do)', () =>
         assertSucceeds(updateDoc(doc(as('bob'), 'posts', POST), { commentCount: 1 })));
 

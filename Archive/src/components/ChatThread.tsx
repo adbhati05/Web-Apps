@@ -11,7 +11,7 @@ import type { Chat, Message, UserInfo } from '../types';
 import { MESSAGE_MAX } from '../utils/limits';
 import { logError } from '../utils/logger';
 
-// TO-DO: "Typing..." indicator with an animation while the other person is typing (see the to-do list).
+// TO-DO: "Typing..." indicator with an animation while the other person is typing (see planning/brainstorming.txt).
 
 // This component is the open chat in the middle of the Chat page: a header with who you're talking to, the messages (each one a MessageBubble), and the input to send a new one.
 // Timestamps show up as small centered labels whenever there's a gap in the conversation, and a "Seen"/"Sent" label sits under your latest message.
