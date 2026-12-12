@@ -104,6 +104,59 @@
   box-sizing: border-box;
 }
 
+/* Shared switch for settings. The thumb travels the difference between the track's width and height. */
+.toggle-switch {
+  appearance: none;
+  flex-shrink: 0;
+  width: var(--button-height-xl);
+  height: var(--button-height-md);
+  padding: var(--space-3xs);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-button-md);
+  background-color: var(--color-muted-bg);
+  cursor: pointer;
+}
+
+.toggle-switch::before {
+  content: '';
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-round);
+  border: var(--border-width) solid var(--color-border);
+  background-color: var(--color-bg);
+}
+
+.toggle-switch:checked {
+  background-color: var(--color-accent);
+}
+
+.toggle-switch:checked::before {
+  transform: translateX(calc(var(--button-height-xl) - var(--button-height-md)));
+}
+
+.toggle-switch:focus-visible {
+  outline: var(--border-width) solid var(--color-text);
+  outline-offset: var(--space-3xs);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toggle-switch {
+    transition: background-color 150ms ease;
+  }
+
+  .toggle-switch::before {
+    transition: transform 150ms ease;
+  }
+}
+
+/* Links inside page messages and alerts follow the surrounding text color. */
+.message-link {
+  color: inherit;
+  font-weight: bold;
+  text-decoration: underline;
+}
+
 /* Placeholder text had no rule anywhere, so every input was falling back to the browser's own gray, which differs between Chrome, Firefox and Safari. */
 /* opacity: 1 is needed because Firefox dims placeholders on top of the color, which would fade the token a second time. */
 ::placeholder {

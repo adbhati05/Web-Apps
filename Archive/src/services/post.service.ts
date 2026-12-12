@@ -1,3 +1,4 @@
+import { commitWithLimit } from './limits.service';
 // This will include all Firebase functionality necessary for post operations.
 import { collection, doc, getDoc, getDocs, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
 import type { QueryDocumentSnapshot, QueryConstraint, DocumentData } from 'firebase/firestore';
@@ -254,7 +255,7 @@ export const postService = {
         const batch = writeBatch(db);
         batch.set(commentRef, { ...newComment, createdAt: serverTimestamp() });
         batch.update(postRef, { commentCount: increment(1) });
-        await batch.commit();
+        await commitWithLimit(batch, userInfo.uid, 'lastCommentAt', commentRef.path);
 
         return newComment;
     },

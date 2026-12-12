@@ -2,7 +2,7 @@
 import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, writeBatch, deleteField, type Firestore, type DocumentData } from 'firebase/firestore';
-import { startEnv, clearAll, stopEnv, as, seed, now, minutesAgo } from './helpers';
+import { startEnv, clearAll, stopEnv, as, unverified, seed, now, minutesAgo } from './helpers';
 
 beforeAll(startEnv);
 beforeEach(clearAll);
@@ -28,7 +28,9 @@ function firstMessageBatch(db: Firestore, chatId: string, sender: string, partic
         lastRead: { [sender]: msg.createdAt },
         ...chat,
     });
-    batch.set(doc(db, 'chats', chatId, 'messages', 'm1'), msg);
+    const ref = doc(db, 'chats', chatId, 'messages', 'm1');
+    batch.set(doc(db, 'users', msg.senderId, 'private', 'limits'), { lastMessageAt: now(), lastMessageAtPath: ref.path }, { merge: true });
+    batch.set(ref, msg);
     return batch.commit();
 }
 
@@ -36,7 +38,9 @@ function firstMessageBatch(db: Firestore, chatId: string, sender: string, partic
 function nextMessageBatch(db: Firestore, chatId: string, messageId: string, msg: Msg, preview: DocumentData = { lastMessage: previewOf(messageId, msg), updatedAt: msg.createdAt }) {
     const batch = writeBatch(db);
     batch.update(doc(db, 'chats', chatId), preview);
-    batch.set(doc(db, 'chats', chatId, 'messages', messageId), msg);
+    const ref = doc(db, 'chats', chatId, 'messages', messageId);
+    batch.set(doc(db, 'users', msg.senderId, 'private', 'limits'), { lastMessageAt: now(), lastMessageAtPath: ref.path }, { merge: true });
+    batch.set(ref, msg);
     return batch.commit();
 }
 
@@ -145,10 +149,9 @@ describe('sending messages', () => {
         return assertFails(updateDoc(doc(as('bob'), 'chats/alice_bob'), { lastMessage: previewOf('m3', msg), updatedAt: msg.createdAt }));
     });
 
-    // Pins the known gap from the rules comment: the preview can move without a message doc (the message id is client-generated, so there's no fixed path to check).
-    it('a participant can move the preview alone (not bound to a message doc, see rules comment)', () => {
+    it('a participant cannot bypass message limits with a preview alone', () => {
         const msg = message('bob');
-        return assertSucceeds(updateDoc(doc(as('bob'), 'chats/alice_bob'), { lastMessage: previewOf('m3', msg), updatedAt: msg.createdAt }));
+        return assertFails(updateDoc(doc(as('bob'), 'chats/alice_bob'), { lastMessage: previewOf('m3', msg), updatedAt: msg.createdAt }));
     });
 });
 
@@ -314,4 +317,45 @@ describe('read state and deleting', () => {
 
     it('chats cannot be deleted yet', () =>
         assertFails(deleteDoc(doc(as('alice'), 'chats/alice_bob'))));
+});
+
+describe('message permissions', () => {
+    const first = () => firstMessageBatch(as('bob'), 'alice_bob', 'bob', ['alice', 'bob']);
+    const next = () => nextMessageBatch(as('bob'), 'alice_bob', 'm3', message('bob'));
+
+    it('requires verification for new and existing chats', async () => {
+        const db = unverified('bob');
+        await assertFails(firstMessageBatch(db, 'alice_bob', 'bob', ['alice', 'bob']));
+        await seedChat();
+        await assertSucceeds(getDoc(doc(db, 'chats/alice_bob/messages/m1')));
+        await assertFails(nextMessageBatch(db, 'alice_bob', 'm3', message('bob')));
+    });
+
+    it.each(['nobody', 'following', 'blocked'])('respects %s for new and existing chats', async choice => {
+        const db = as('alice');
+        if (choice === 'blocked') {
+            await setDoc(doc(db, 'users/alice/blocked/bob'), { uid: 'bob', createdAt: now() });
+        } else {
+            await setDoc(doc(db, 'users/alice/private/settings'), { whoCanMessage: choice });
+        }
+
+        await assertFails(first());
+        await seedChat();
+        await assertFails(next());
+        await assertSucceeds(nextMessageBatch(db, 'alice_bob', 'm4', message('alice')));
+    });
+
+    it('following checks the recipient’s following list', async () => {
+        await setDoc(doc(as('alice'), 'users/alice/private/settings'), { whoCanMessage: 'following' });
+        await seed(db => setDoc(doc(db, 'users/alice/following/bob'), { uid: 'bob', createdAt: now() }));
+        await assertSucceeds(first());
+    });
+
+    it('everyone allows messages, with one second between sends', async () => {
+        await setDoc(doc(as('alice'), 'users/alice/private/settings'), { whoCanMessage: 'everyone' });
+        await assertSucceeds(first());
+        await assertFails(next());
+        await seed(db => updateDoc(doc(db, 'users/bob/private/limits'), { lastMessageAt: minutesAgo(1) }));
+        await assertSucceeds(next());
+    });
 });

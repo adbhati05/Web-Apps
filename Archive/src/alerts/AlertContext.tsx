@@ -13,6 +13,7 @@ export interface AlertItem {
     id: number;
     type: AlertType;
     message: string;
+    link?: { href: string, label: string };
     leaving: boolean; // Set right before the alert is removed, so it can play its short exit animation first.
 }
 
@@ -21,7 +22,7 @@ interface AlertProviderProps {
 }
 
 interface AlertContextData {
-    showAlert: (type: AlertType, message: string) => void;
+    showAlert: (type: AlertType, message: string, link?: AlertItem['link']) => void;
 }
 
 // The minimum time each kind of alert stays up before dismissing itself. Errors stay longest since they usually need reading.
@@ -56,13 +57,13 @@ export const AlertProvider = ({ children }: AlertProviderProps) => {
         setTimeout(() => setAlerts((prev) => prev.filter((alert) => alert.id !== id)), EXIT_ANIMATION_MS);
     }, []);
 
-    const showAlert = useCallback((type: AlertType, message: string) => {
+    const showAlert = useCallback((type: AlertType, message: string, link?: AlertItem['link']) => {
         const id = nextId.current++;
 
         // If the exact same alert is already showing (clicking Sign in twice with the wrong password, for instance), the old copy is replaced instead of stacking a duplicate.
         setAlerts((prev) => [
             ...prev.filter((alert) => !(alert.type === type && alert.message === message)),
-            { id, type, message, leaving: false },
+            { id, type, message, link, leaving: false },
         ].slice(-MAX_ALERTS));
 
         setTimeout(() => dismissAlert(id), Math.max(ALERT_DURATION_MS[type], message.length * READING_MS_PER_CHARACTER));

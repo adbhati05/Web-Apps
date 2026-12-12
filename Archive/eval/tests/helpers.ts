@@ -36,7 +36,8 @@ export const stopEnv = () => env.cleanup();
 const modular = (ctx: { firestore(): unknown }) => ctx.firestore() as Firestore;
 
 // A Firestore handle that acts as the given user, or as a signed-out visitor, with the rules enforced.
-export const as = (uid: string) => modular(env.authenticatedContext(uid));
+export const as = (uid: string) => modular(env.authenticatedContext(uid, { email_verified: true }));
+export const unverified = (uid: string) => modular(env.authenticatedContext(uid, { email_verified: false }));
 export const anon = () => modular(env.unauthenticatedContext());
 
 // The same idea for Storage (storage.test.ts). Same compat-to-modular cast as above.
@@ -132,7 +133,9 @@ export function likeInBatch(db: Firestore, target: DocumentReference, likeRef: D
 // Tests that break one field of the comment go through this too, so the counter isn't what rejects them.
 export function commentInBatch(db: Firestore, postId: string, commentId: string, data: Record<string, unknown>) {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'posts', postId, 'comments', commentId), data);
+    const ref = doc(db, 'posts', postId, 'comments', commentId);
+    batch.set(doc(db, 'users', String(data.uid), 'private', 'limits'), { lastCommentAt: now(), lastCommentAtPath: ref.path }, { merge: true });
+    batch.set(ref, data);
     batch.update(doc(db, 'posts', postId), { commentCount: increment(1) });
     return batch.commit();
 }

@@ -1,11 +1,14 @@
 import { createContext, useState, useEffect, useContext, useRef } from "react";
 import type { User } from 'firebase/auth';
 import { onAuthStateChanged } from "firebase/auth";
+import { useAlert } from '../alerts/AlertContext';
 import { auth } from '../firebase';
 import type { UserInfo } from '../types';
 import { authService } from '../services/auth.service';
 import { profileService } from '../services/profile.service';
 import { logError } from '../utils/logger';
+
+const accountLink = { href: '/settings/account-info', label: 'Account info' };
 
 interface UserAuthProviderProps {
     children: React.ReactNode;
@@ -13,6 +16,8 @@ interface UserAuthProviderProps {
 
 // Setting up an the interface holding the auth context data (so far it's just the necessary functions, user, and user info | most likely will be expanded in the future).
 interface AuthContextData {
+    emailVerified: boolean;
+    requireVerification: (action: string) => boolean;
     user: User | null;          // Current authenticated user or null if not logged in.
     userInfo: UserInfo | null;  // Current user's info or null if don't exist.
     status: AuthContextState;   // Current auth state (loading, signedOut, ready, noProfile, error).
@@ -40,6 +45,8 @@ const UserAuthContext = createContext<AuthContextData | undefined>(undefined);
 
 // This is a Provider component that wraps the entire app to provide authentication context to all child components via the children prop.
 export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
+    const { showAlert } = useAlert();
+    const [emailVerified, setEmailVerified] = useState(false);
     const [user, setUser] = useState<User | null>(null);
     const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
     const [status, setStatus] = useState<AuthContextState>('loading'); // Initializing with 'loading' state since upon render, Firebase hasn't yet reported whether anyone is signed in.
@@ -64,6 +71,7 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
             unsubscribeUserDoc = null;
 
             setUser(currentUser);
+            setEmailVerified(currentUser?.emailVerified ?? false);
 
             // If no user is signed in, userInfo and status is set accordingly.
             // The profile cache is cleared too, so another account signing in on this tab starts fresh (this also covers account deletion, which signs the user out).
@@ -108,6 +116,24 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
         };
     }, []);
            
+    // Verification often happens in another tab. Refresh the token the rules see before enabling writes.
+    useEffect(() => {
+        if (!user) return;
+
+        const refreshVerification = async () => {
+            try {
+                await user.reload();
+                await user.getIdToken(true);
+                if (user === auth.currentUser) setEmailVerified(user.emailVerified);
+            } catch (error) {
+                logError("Couldn't refresh email verification", error);
+            }
+        };
+
+        window.addEventListener('focus', refreshVerification);
+        return () => window.removeEventListener('focus', refreshVerification);
+    }, [user]);
+
     // Leveraging authService to set up signUp function. Will do the same for signIn and signOut functions.
     // For now keep these functions simple, but later on if errors need to be handled, try-catch blocks can be added.
     const signUp = async (
@@ -123,6 +149,15 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
         // Here, the status is set to 'noProfile' if the user doc cannot be constructed after sign-up (error occurred).
         try {
             await authService.signUp(email, password, displayName, username);
+
+            // The account already exists, so a delivery failure shouldn't send the user back through sign-up.
+            try {
+                await authService.resendVerification();
+                showAlert('info', "Check your inbox to verify your email.");
+            } catch (error) {
+                logError("Couldn't send verification email", error);
+                showAlert('warning', "Couldn't send your verification email.", accountLink);
+            }
         } catch (error) {
             if (auth.currentUser) setStatus('noProfile');
             throw error;
@@ -160,9 +195,17 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
         }
     };
 
+    // Check before an optimistic change so unverified users can still browse and remove content.
+    const requireVerification = (action: string) => {
+        if (!emailVerified) showAlert('warning', `Verify your email to ${action}.`, accountLink);
+        return emailVerified;
+    };
+
     // This value object will be provided to all consuming components. It contains the current user state and all authentication functions.
     const value: AuthContextData = {
         user,
+        emailVerified,
+        requireVerification,
         userInfo,
         status,
         signUp,

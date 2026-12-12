@@ -2,7 +2,7 @@
 import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, deleteField } from 'firebase/firestore';
-import { startEnv, clearAll, stopEnv, as, seed, now, minutesAgo, seedPost } from './helpers';
+import { startEnv, clearAll, stopEnv, as, unverified, seed, now, minutesAgo, seedPost } from './helpers';
 
 beforeAll(startEnv);
 beforeEach(clearAll);
@@ -170,4 +170,11 @@ describe('fits', () => {
         await assertFails(deleteDoc(doc(as('bob'), 'users/alice/fits/f1')));
         await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice/fits/f1')));
     });
+});
+
+it('an unverified account can browse but cannot add pieces or fits', async () => {
+    const db = unverified('alice');
+    await assertSucceeds(getDocs(collection(db, 'users/alice/archive')));
+    await assertFails(setDoc(doc(db, 'users/alice/archive/a1'), ownPiece()));
+    await assertFails(setDoc(doc(db, 'users/alice/fits/f1'), fit()));
 });

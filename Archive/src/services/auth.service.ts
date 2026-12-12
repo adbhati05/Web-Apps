@@ -1,5 +1,5 @@
 // Include support for different sign-in methods, like via Google or socials (displayName will need to be added to UserInfo for that as well as functions in this doc supporting those sign-in options).
-import { createUserWithEmailAndPassword, updateProfile, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, EmailAuthProvider, reauthenticateWithCredential, verifyBeforeUpdateEmail, updatePassword, deleteUser as deleteAuthUser } from 'firebase/auth';
+import { sendEmailVerification, createUserWithEmailAndPassword, updateProfile, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, EmailAuthProvider, reauthenticateWithCredential, verifyBeforeUpdateEmail, updatePassword, deleteUser as deleteAuthUser } from 'firebase/auth';
 import { doc, getDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { docData } from '../utils/timestamps';
@@ -62,6 +62,13 @@ export const authService = {
             uid: user.uid,
             ...userInfo
         };
+    },
+
+    async resendVerification(): Promise<void> {
+        const user = auth.currentUser;
+        if (!user) throw new Error("Sign in to verify your email.");
+
+        await sendEmailVerification(user);
     },
 
     // This function handles user sign-in. The profile itself isn't read here: the auth context's listener on the user doc loads it, and its status ('noProfile') covers an account without one.

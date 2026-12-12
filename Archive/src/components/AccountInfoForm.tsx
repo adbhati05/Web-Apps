@@ -18,7 +18,7 @@ import { logError } from '../utils/logger';
 type Status = { type: 'error', message: string } | null;
 
 // Which part of the form is mid-save, so only that part's button says "Saving..." and nothing can be double submitted.
-type Busy = 'username' | 'email' | 'password' | 'delete' | null;
+type Busy = 'verify' | 'username' | 'email' | 'password' | 'delete' | null;
 
 // Firebase Auth errors come back as codes like "auth/invalid-credential". This turns the common ones into something readable and falls back to a generic message for the rest.
 const getErrorMessage = (error: unknown, fallback: string): string => {
@@ -44,7 +44,7 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
 
 const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
 
-    const { user, deleteAccount } = useUserAuth();
+    const { user, emailVerified, deleteAccount } = useUserAuth();
     const { showAlert } = useAlert();
     const navigate = useNavigate();
 
@@ -103,6 +103,19 @@ const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
             setUsernameStatus({ type: 'error', message: getErrorMessage(error, "Couldn't change your username. Try again.") });
         }
         setBusy(null);
+    };
+
+    const handleResend = async () => {
+        setBusy('verify');
+        try {
+            await authService.resendVerification();
+            showAlert('success', "Verification email sent. Check your inbox.");
+        } catch (error) {
+            logError("Couldn't resend verification email", error);
+            showAlert('error', "Couldn't send the email. Wait a moment and try again.");
+        } finally {
+            setBusy(null);
+        }
     };
 
     const handleSaveEmail = async () => {
@@ -217,7 +230,14 @@ const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
 
             <div className='account-info-section'>
                 <h3 className='account-info-section-title'>Email</h3>
-                <p className='account-info-detail'>Current: {user?.email}</p>
+                <p className='account-info-detail'>
+                    Status: {user?.email} ({emailVerified ? 'Verified' : 'Unverified'})
+                    {!emailVerified && (
+                        <button className='account-info-button account-info-button-save account-info-verify' onClick={handleResend} disabled={busy !== null}>
+                            {busy === 'verify' ? 'Sending...' : 'Verify'}
+                        </button>
+                    )}
+                </p>
                 <div className='account-info-field'>
                     <label htmlFor="account-info-new-email" className='account-info-label'>New email</label>
                     <input

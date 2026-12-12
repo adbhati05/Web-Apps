@@ -5,7 +5,7 @@ import ArchiveSideBar from "../components/ArchiveSideBar";
 import AddPieceOverlay from "../components/AddPieceOverlay";
 import FitFormOverlay from "../components/FitFormOverlay";
 import { useState, useEffect } from "react";
-import { useSignedInUser } from "../auth/UserAuthContext";
+import { useSignedInUser, useUserAuth } from "../auth/UserAuthContext";
 import { useAlert } from "../alerts/AlertContext";
 import { archiveService } from "../services/archive.service";
 import { fitService, getFitLabel } from "../services/fit.service";
@@ -18,6 +18,7 @@ import { logError } from "../utils/logger";
 // Both lists are private and come from onSnapshot listeners, so adding, editing, or removing anything shows up here on its own.
 const StyleBoard = () => {
   const userInfo = useSignedInUser();
+  const { requireVerification } = useUserAuth();
   const { showAlert } = useAlert();
   const myUid = userInfo.uid;
 
@@ -151,7 +152,7 @@ const StyleBoard = () => {
             fits={fits}
             loading={fitsLoading}
             error={fitsError}
-            onAddClick={() => setFitFormTarget("new")}
+            onAddClick={() => requireVerification("create a fit") && setFitFormTarget("new")}
             onFitClick={(fit) => setFitFormTarget(fit)}
           />
         </div>
@@ -161,7 +162,7 @@ const StyleBoard = () => {
             pieces={archive}
             loading={archiveLoading}
             error={archiveError}
-            onAddClick={() => setAddPieceOpen(true)}
+            onAddClick={() => requireVerification("add a piece") && setAddPieceOpen(true)}
             onRemove={handleRemovePiece}
           />
         </div>

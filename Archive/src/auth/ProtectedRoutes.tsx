@@ -1,13 +1,10 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet } from 'react-router-dom';
 import { useUserAuth } from './UserAuthContext';
 import Loading from '../pages/Loading';
 
 const ProtectedRoutes = () => {
     // Leveraging the useUserAuth hook to get the current state from the auth context.
     const { status } = useUserAuth();
-
-    // This hook will give us the current location of the user in the app. It'll be used to keep track of where the user was before being redirected if they're not logged in.
-    const location = useLocation();
 
     switch (status) {
         // This executes when Firebase hasn't reported who's signed in yet, or if the profile is still loading.
@@ -30,7 +27,7 @@ const ProtectedRoutes = () => {
         
         // This executes when the user is signed out: the only case where the user should be redirected to the login page.
         case 'signedOut':
-            return <Navigate to='/login' state={{ from: location }} replace />;
+            return <Navigate to='/login' replace />;
     }
 };
 

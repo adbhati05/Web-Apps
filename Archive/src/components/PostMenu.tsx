@@ -1,6 +1,5 @@
-import './PostMenu.css';
-import { useState, useEffect, useRef } from 'react';
-import { BsList } from 'react-icons/bs';
+import { useState } from 'react';
+import OptionsMenu from './OptionsMenu';
 import Modal from './Modal';
 import EditPostOverlay from './EditPostOverlay';
 import { postService } from '../services/post.service';
@@ -20,25 +19,9 @@ interface PostMenuProps {
 const PostMenu = ({ post, onUpdated, onDeleted }: PostMenuProps) => {
     const { showAlert } = useAlert();
 
-    const [menuOpen, setMenuOpen] = useState(false);
     const [editing, setEditing] = useState(false);
     const [confirmingDelete, setConfirmingDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
-
-    // A ref to the button and its menu, used below to tell whether a click landed inside or outside the menu.
-    const menuRef = useRef<HTMLDivElement>(null);
-
-    // Closes the menu when the user clicks anywhere outside it, same approach as the Comment and PieceItem menus.
-    useEffect(() => {
-        if (!menuOpen) return;
-
-        const handleClickOutside = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [menuOpen]);
 
     // Saving goes through here rather than inside EditPostOverlay, same split as the style board's overlays. It rethrows on failure so the form knows to stay open with the edits still in it.
     const handleSave = async (caption: string, pieces: PostPiece[], hasDetails: boolean) => {
@@ -78,18 +61,14 @@ const PostMenu = ({ post, onUpdated, onDeleted }: PostMenuProps) => {
     };
 
     return (
-        <div className='post-menu-container' ref={menuRef}>
-            <button className='post-menu-button' onClick={() => setMenuOpen(prev => !prev)} aria-label="Post options" aria-haspopup="menu" aria-expanded={menuOpen}>
-                <BsList />
-            </button>
-
-            {/* Each option closes the menu before opening its modal, so the menu never stays open behind it. */}
-            {menuOpen && (
-                <div className='post-menu' role="menu">
-                    <button role="menuitem" className='post-menu-item' onClick={() => { setMenuOpen(false); setEditing(true); }}>Edit</button>
-                    <button role="menuitem" className='post-menu-item post-menu-item-danger' onClick={() => { setMenuOpen(false); setConfirmingDelete(true); }}>Delete</button>
-                </div>
-            )}
+        <>
+            <OptionsMenu
+                label="Post options"
+                actions={[
+                    { label: 'Edit', onClick: () => setEditing(true) },
+                    { label: 'Delete', danger: true, onClick: () => setConfirmingDelete(true) }
+                ]}
+            />
 
             {editing && (
                 <EditPostOverlay post={post} onClose={() => setEditing(false)} onSave={handleSave} />
@@ -114,7 +93,7 @@ const PostMenu = ({ post, onUpdated, onDeleted }: PostMenuProps) => {
                     <p className='modal-confirm-text'>Your post, its likes, and its comments will be removed. This can't be undone.</p>
                 </Modal>
             )}
-        </div>
+        </>
     );
 };
 

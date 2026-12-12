@@ -49,6 +49,12 @@
     gap: var(--space-lg);
 }
 
+.profile-header-username-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
 .profile-header-username {
     font-size: var(--font-size-xl);
     font-weight: bold;

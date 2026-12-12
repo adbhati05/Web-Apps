@@ -3,7 +3,7 @@ import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { postService } from "../services/post.service";
-import { useSignedInUser } from '../auth/UserAuthContext';
+import { useSignedInUser, useUserAuth } from '../auth/UserAuthContext';
 import { useAlert } from '../alerts/AlertContext';
 import type { PieceDetail, UserInfo } from '../types';
 import { BsHeart, BsHeartFill, BsChatLeft } from "react-icons/bs";
@@ -37,12 +37,15 @@ const PostCard = ({ postId, username, dateCreated, caption, imageURL, likeCount:
     // Defining a liked state variable that will track whether the current user has liked the post.
     const [liked, setLiked] = useState(initiallyLiked);
 
+    const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
 
     // Defining a likeCount state variable that will track the number of likes on the post.
     const [likeCount, setLikeCount] = useState(initialLikeCount);
 
     const handleLike = async () => {
+        if (!liked && !requireVerification("like posts")) return;
+
         // Using an optimistic update to have the like button and count change immediately upon click.
         const isLiked = liked;
         setLiked(!isLiked);

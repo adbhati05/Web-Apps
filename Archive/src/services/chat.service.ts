@@ -1,3 +1,4 @@
+import { commitWithLimit } from './limits.service';
 // This will include all Firebase functionality necessary for one-to-one chats: the chat list, the messages in a chat, sending, and read state.
 // Unlike posts and profiles there's no cache here. Chats use onSnapshot listeners, which push every change (from either person) as it happens, so the listener itself is the source of truth.
 // NOTE: onSnapshot returns an unsubscribe function. Whatever component starts a listener has to call it in its useEffect cleanup, otherwise the listener keeps running (and billing reads) after the component is gone.
@@ -79,7 +80,7 @@ export const chatService = {
         }
 
         batch.set(messageRef, message);
-        await batch.commit();
+        await commitWithLimit(batch, myUid, 'lastMessageAt', messageRef.path);
     },
 
     // Edits one of your own messages (the rules only allow this within 15 minutes of sending, see EDIT_WINDOW_MS).

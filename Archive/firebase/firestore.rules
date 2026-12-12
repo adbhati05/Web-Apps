@@ -11,6 +11,26 @@ service cloud.firestore {
     	return request.auth != null;
     }
 
+    // New posts, comments, likes, follows, messages and style board entries require a verified email.
+    // Firebase Auth supplies the verification flag, so editing a profile can't change it.
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Check the post owner's or message recipient's block list without giving the caller access to it.
+    function hasNotBlockedMe(owner) {
+      return !exists(/databases/$(database)/documents/users/$(owner)/blocked/$(request.auth.uid));
+    }
+
+    // The first write is allowed. After that, the previous timestamp must be at least the required number of seconds old.
+    // The same batch records the server time and the document path so several writes can't share one timer update.
+    function withinLimit(field, target, seconds) {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid)/private/limits;
+      let after = getAfter(path).data;
+      return after[field] == request.time && after[field + 'Path'] == target
+          && (!exists(path) || get(path).data.get(field, timestamp.date(1970, 1, 1)) + duration.value(seconds, 's') <= request.time);
+    }
+
     // This function checks a timestamp being written (createdAt, updatedAt, editedAt, lastRead): it has to be the server's own time for this request.
     // The services send serverTimestamp(), which Firestore fills in with request.time, so this is the only value that passes. The writer's device clock is never trusted.
     // Why it matters: lists are sorted by createdAt (the feed newest first, comments and messages oldest first, fits by board position). A client-chosen date could pin a post to the top of the feed,
@@ -48,8 +68,7 @@ service cloud.firestore {
     // This function checks that an image URL points at the app's own Storage bucket, inside the given folder for the given user (posts/{uid}/... or profile/{uid}/...).
     // Why it matters: post images and profile pictures load in every viewer's browser. Without this, a user could set either one to any URL on any site (a tracking pixel, for instance),
     // and every person who scrolled past their post would have their browser contact that site, leaking their IP address and when they looked. It also stops hotlinking off-site images into the feed.
-    // The URL has to look exactly like what getDownloadURL() returns (see storage.service.ts):
-    //   https://firebasestorage.googleapis.com/v0/b/<bucket>/o/posts%2F<uid>%2F<file>?alt=media&token=...
+    // The URL has to look exactly like what getDownloadURL() returns (see storage.service.ts): https://firebasestorage.googleapis.com/v0/b/<bucket>/o/posts%2F<uid>%2F<file>?alt=media&token=...
     // The path after /o/ is URL-encoded, which is why the slashes show up as %2F. Dots are written as [.] because a bare . in a regex matches any character.
     // <file> can't contain / ? or #, so a URL can't sneak out of the folder, and anything after the ? (alt, token, the ?t= cache buster) is allowed.
     // The bucket is the dev project's (fitlog-9ffc1, created back when the app was called FitLog; Firebase project IDs can't be renamed). When the production project is created, its bucket gets added here as a second option (planning/to-do.txt "Before launch"), or production uploads will be rejected.
@@ -67,6 +86,41 @@ service cloud.firestore {
     // User docs are the public profile: any signed-in user can read them (profile pages, follower lists, chat headers all need other people's docs).
     // That's only safe because the doc no longer stores email. Rules can't hide individual fields, so anything on this doc is visible to every signed-in user. Firebase Auth keeps the email instead.
     match /users/{userId} {
+
+      // Only the owner can read or change who can message them. The three choices match Privacy & safety in Settings.
+      match /private/settings {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() && request.auth.uid == userId
+            && request.resource.data.keys().hasOnly(['whoCanMessage'])
+            && request.resource.data.whoCanMessage in ['everyone', 'following', 'nobody'];
+      }
+
+      // Both timers belong to the account, so switching posts or chats doesn't restart the wait.
+      match /private/limits {
+        // A merge may leave the other timer alone. Neither timer can be removed or backdated.
+        function validTimer(field) {
+          let d = request.resource.data;
+          let old = resource == null ? {} : resource.data;
+          return !d.diff(old).affectedKeys().hasAny([field, field + 'Path'])
+              || (isNow(d[field]) && d[field + 'Path'] is string);
+        }
+
+        // Only the owner can read the timers. Updating them requires a verified email, and deleting the doc would reset both timers.
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isVerified() && request.auth.uid == userId
+            && request.resource.data.keys().hasOnly(['lastCommentAt', 'lastCommentAtPath', 'lastMessageAt', 'lastMessageAtPath'])
+            && request.resource.data.keys().hasAny(['lastCommentAt', 'lastMessageAt'])
+            && validTimer('lastCommentAt') && validTimer('lastMessageAt');
+      }
+
+      // Only the owner can list, add or remove blocks. Each other account gets one doc keyed by its UID, and deleting it unblocks that account.
+      match /blocked/{blockedUid} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId && userId != blockedUid
+            && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+            && request.resource.data.uid == blockedUid && isNow(request.resource.data.createdAt);
+      }
+
     	// This function handles field-level validation for the fields a user can set on their own profile, shared by create and the profile-edit update case.
       // bio and profilePicURL are optional (sign-up doesn't set them), so get() with a fallback is used, since reading a missing field directly would throw and deny the request.
     	function profileFieldsValid(d) {
@@ -182,7 +236,7 @@ service cloud.firestore {
         }
 
       	allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow create: if isVerified()
         							&& request.auth.uid == followerUid
                       && followerUid != userId
                       && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
@@ -209,7 +263,7 @@ service cloud.firestore {
         }
 
       	allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow create: if isVerified()
         							&& request.auth.uid == userId
                       && followedUid != userId
                       && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
@@ -252,7 +306,7 @@ service cloud.firestore {
         // Create: into your own archive only, as one of the two kinds.
         // Your own piece: it has to say it's from you, and can't claim to come from a post.
         // A favorite: the doc ID has to be postId_pieceId (which is what stops favoriting the same piece twice, since an existing doc can't be overwritten), and the copy has to match the real post: same owner, a piece on it with this id and name, and same details setting.
-        allow create: if isSignedIn()
+        allow create: if isVerified()
         							&& request.auth.uid == userId
                       && pieceFieldsValid(request.resource.data)
                       && isNow(request.resource.data.createdAt)
@@ -297,7 +351,7 @@ service cloud.firestore {
         }
 
       	allow read: if isSignedIn() && request.auth.uid == userId;
-        allow create: if isSignedIn()
+        allow create: if isVerified()
         							&& request.auth.uid == userId
                       && request.resource.data.keys().hasOnly(['name', 'sections', 'createdAt'])
                       && fitFieldsValid(request.resource.data)
@@ -426,7 +480,7 @@ service cloud.firestore {
       allow read: if isSignedIn();
       
       // Create: you can only create a post as yourself (uid is validated against your auth token, closing the impersonation hole AKA unauthorized users logging into other users accounts) with valid inputs and both counters (like/comment) starting at zero.
-      allow create: if isSignedIn()
+      allow create: if isVerified()
       							&& request.resource.data.uid == request.auth.uid
                     && postFieldsValid(request.resource.data)
                     && piecesValid(request.resource.data.pieces)
@@ -493,7 +547,7 @@ service cloud.firestore {
 
       	// This is needed so the app can check "did I like this?" across each user.
       	allow read: if isSignedIn();
-        allow create: if isSignedIn()
+        allow create: if isVerified()
         							&& request.auth.uid == userId
                       && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
                       && request.resource.data.uid == userId
@@ -535,7 +589,10 @@ service cloud.firestore {
       	allow read: if isSignedIn();
 
         // Create: as yourself, with the post's commentCount moving up by 1 in the same batch (postService.addComment).
-        allow create: if isSignedIn()
+        // The post owner can block the commenter, and the commenter has to wait five seconds between comments across all posts.
+        allow create: if isVerified()
+                      && hasNotBlockedMe(get(postPath()).data.uid)
+                      && withinLimit('lastCommentAt', 'posts/' + postId + '/comments/' + commentId, 5)
         							&& request.resource.data.keys().hasOnly(['id', 'uid', 'username', 'comment', 'createdAt', 'likeCount', 'piece'])
                       && request.resource.data.id == commentId
                       && request.resource.data.uid == request.auth.uid
@@ -589,7 +646,7 @@ service cloud.firestore {
           }
 
         	allow read: if isSignedIn();
-          allow create: if isSignedIn()
+          allow create: if isVerified()
           							&& request.auth.uid == userId
                         && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
                         && request.resource.data.uid == userId
@@ -612,8 +669,20 @@ service cloud.firestore {
       	return request.auth.uid in chatId.split('_');
       }
 
+      // A block overrides every message preference. Without a settings doc, anyone can message the recipient.
+      // For 'following', the recipient has to follow the sender. This applies to new and existing chats.
+      function acceptsMessages(ids) {
+        let recipient = ids[0] == request.auth.uid ? ids[1] : ids[0];
+        let path = /databases/$(database)/documents/users/$(recipient)/private/settings;
+        let choice = exists(path) ? get(path).data.whoCanMessage : 'everyone';
+        return request.auth.uid in ids && hasNotBlockedMe(recipient)
+            && (choice == 'everyone' || (choice == 'following'
+                && exists(/databases/$(database)/documents/users/$(recipient)/following/$(request.auth.uid))));
+      }
+
       // This function handles field-level validation for the latest-message preview of a NEW message, shared by create (the first message) and update case #1 (every message after).
       // messageId is which message the preview is a copy of, which is what lets the edit/unsend rules below keep the two in sync.
+      // The ID must point to a single message in this chat created in the same batch as the preview.
       function previewValid(p) {
       	return p.keys().hasOnly(['messageId', 'senderId', 'text', 'createdAt'])
         	&& p.messageId is string
@@ -621,7 +690,9 @@ service cloud.firestore {
           && p.text is string
           && p.text.size() > 0
           && p.text.size() <= 1000
-          && isNow(p.createdAt);
+          && isNow(p.createdAt)
+          && p.messageId.matches('[^/]+')
+          && getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(p.messageId)).data.createdAt == request.time;
       }
 
       // This function fetches the path of the message the current preview is a copy of (used by update case #3).
@@ -636,12 +707,13 @@ service cloud.firestore {
       // Create: happens in the same batch as the first message (chatService.sendMessage). participantIds has to be exactly two different, sorted UIDs, one of them the caller's, and both real users.
       // The id has to be those two UIDs joined. Sorting with < also rules out starting a chat with yourself, since a UID isn't less than itself.
       // lastRead can only hold the creator's own key (set to the server's time), so nobody can start a chat with the other person's read state already set (which would hide the unread dot and show "Seen" early).
-      allow create: if isSignedIn()
+      allow create: if isVerified()
       							&& request.resource.data.keys().hasOnly(['participantIds', 'createdAt', 'updatedAt', 'lastMessage', 'lastRead'])
                     && request.resource.data.participantIds is list
                     && request.resource.data.participantIds.size() == 2
                     && request.resource.data.participantIds[0] < request.resource.data.participantIds[1]
                     && request.auth.uid in request.resource.data.participantIds
+                    && acceptsMessages(request.resource.data.participantIds)
                     && chatId == request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1]
                     && exists(/databases/$(database)/documents/users/$(request.resource.data.participantIds[0]))
                     && exists(/databases/$(database)/documents/users/$(request.resource.data.participantIds[1]))
@@ -654,8 +726,9 @@ service cloud.firestore {
 
       // The three update cases below are additive, same as the post's update cases: an update goes through if ANY ONE passes, so each one pins down its own field set.
       // Update case #1: a participant sending a message moves the latest-message preview and updatedAt, which has to match the preview's timestamp so the chat list stays in order.
-      // The preview can't be bound to the message doc from this side (the message id is client-generated, same caveat as the post's commentCount), but the message create rule below closes the other direction: a message can't be sent without the preview moving with it.
-      allow update: if isSignedIn()
+      // A preview alone would bypass the message cooldown, so previewValid also checks the new message.
+      allow update: if isVerified()
+                    && acceptsMessages(resource.data.participantIds)
       							&& isParticipant()
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])
                     && previewValid(request.resource.data.lastMessage)
@@ -722,7 +795,10 @@ service cloud.firestore {
         // Create: as yourself only, with a known field set, 1-1000 characters of text, and an optional valid reply.
         // createdAt has to be the server's time (isNow), so a fake timestamp can't stretch the edit window below or slip the message in among older ones.
         // getAfter() reads the chat doc as it will be AFTER the batch commits, which ties the message to its preview: the chat has to exist (or be created in the same batch) with this exact message as its lastMessage.
-        allow create: if isSignedIn()
+        // Every send checks the recipient's current preferences and the sender's one-second wait across all chats.
+        allow create: if isVerified()
+                      && acceptsMessages(getAfter(chatPath()).data.participantIds)
+                      && withinLimit('lastMessageAt', 'chats/' + chatId + '/messages/' + messageId, 1)
         							&& request.auth.uid in chatId.split('_')
                       && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt', 'replyTo'])
                       && request.resource.data.senderId == request.auth.uid

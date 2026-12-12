@@ -1,3 +1,4 @@
+import { WriteLimitError } from '../services/limits.service';
 import './PostOverlay.css';
 import Comment from './Comment';
 import LoadingSpinner from './LoadingSpinner';
@@ -9,7 +10,7 @@ import { Link } from 'react-router-dom';
 import { postService, type PostCursor } from '../services/post.service';
 import { profileService } from '../services/profile.service';
 import { copyPiece } from '../utils/pieces';
-import { useSignedInUser } from '../auth/UserAuthContext';
+import { useSignedInUser, useUserAuth } from '../auth/UserAuthContext';
 import { useAlert } from '../alerts/AlertContext';
 import { BsChevronDown, BsHeart, BsXCircle, BsX } from 'react-icons/bs';
 import type { Post, Comment as CommentData, CommentPiece, UserInfo } from '../types';
@@ -64,6 +65,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
 
     // The overlay needs the full user profile (not just the UID) since addComment stores the username on the comment doc.
     const userInfo = useSignedInUser();
+    const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
     const currentUserId = userInfo.uid;
 
@@ -180,6 +182,8 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     }, [onClose]);
 
     const handleAddComment = async () => {
+        if (!requireVerification("comment")) return;
+
         const text = newComment.trim();
 
         // Guarding against empty comments and double submits from a fast second click.
@@ -206,8 +210,12 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
             setAttachedPieceId(null);
         } catch (error) {
             // The typed comment stays in the box, so it can just be posted again.
-            logError("Failed to add comment:", error);
-            showAlert("error", "Couldn't post your comment. Try again.");
+            if (error instanceof WriteLimitError) {
+                showAlert('warning', error.message);
+            } else {
+                logError("Failed to add comment:", error);
+                showAlert("error", "Couldn't post your comment. Try again.");
+            }
         }
         setPosting(false);
     };

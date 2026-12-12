@@ -7,7 +7,7 @@ import LoadingSpinner from "../components/LoadingSpinner";
 import { useAlert } from "../alerts/AlertContext";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useSignedInUser } from "../auth/UserAuthContext";
+import { useSignedInUser, useUserAuth } from "../auth/UserAuthContext";
 import { profileService } from "../services/profile.service";
 import { postService, type PostCursor } from "../services/post.service";
 import { followService } from "../services/follow.service";
@@ -20,6 +20,7 @@ const Profile = () => {
   // useParams reads the :username part of the URL defined in routes.tsx. On plain /profile there's no parameter, so it comes back undefined.
   const { username } = useParams<{ username: string }>();
   const userInfo = useSignedInUser();
+  const { requireVerification } = useUserAuth();
   const { showAlert } = useAlert();
   const navigate = useNavigate();
 
@@ -56,6 +57,8 @@ const Profile = () => {
 
   // Mirrors PostCard.handleLike: the button and the follower count change immediately, then get reconciled with (or rolled back to) what the server says.
   const handleFollow = async () => {
+    if (!following && !requireVerification("follow people")) return;
+
     if (!otherProfile) return;
 
     const wasFollowing = following;

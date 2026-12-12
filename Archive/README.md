@@ -19,6 +19,8 @@ A social fashion app for posting outfits, breaking down the pieces in them, and 
 - **Following.** Follow and unfollow from anyone's profile, updated optimistically. Each follow is two mirrored docs (one under each user) plus both counters, written in one batch, and the rules won't accept any of the four writes without the others.
 - **Chat.** One-to-one messages at `/chat` and `/chat/:username`, updating live for both people. The right sidebar lists your chats (newest first, unread ones bolded with a dot) and the people you follow you haven't messaged yet. Messages show as bubbles with timestamps on gaps, the other person's picture, and "Seen"/"Sent" under your latest message. Hovering a message lets you reply to it (with a quote of the original), and your own can be edited for 15 minutes after sending or unsent at any time.
 - **Style board.** A private planning space at `/styleboard`. The Archive on the right holds pieces you've favorited from posts (credited to whoever posted them) and pieces you add yourself (with optional details). The board in the middle is a grid of planned fits: the big plus button opens a form where you pick pieces from your Archive for Headwear, Tops, Bottoms, Footwear, and Accessories, with an optional name (unnamed fits are labeled "Fit #1", "Fit #2", and so on). Clicking a fit opens it to edit or delete.
+- **Email verification.** Sign-up sends a verification link. Account info shows verification status and lets you resend the email. You can browse and edit your profile while unverified. Creating posts, comments, likes, follows, messages, archive pieces and fits requires verification.
+- **Privacy & safety.** Choose Everyone (default), People you follow, or Nobody for incoming messages in new and existing chats. Block someone from their profile to prevent messages and comments on your posts. Unblock from their profile or Settings. Blocking preserves follows and existing content.
 - **Settings.** Account info (change username, email via a verification link, or password; see when the account was created; delete the account after confirming your password) and Edit profile (picture, display name, bio). On mobile it works like Instagram's settings: a list of options, each opening its own screen.
 - **Feedback.** Alerts in the app's own style replace every browser alert, for both errors and successful updates. Loading states use a shared spinner, the app shows a loading page while it checks your sign-in, and unknown URLs or crashes get a styled error page.
 - **Responsive layout.** Desktop, tablet, and mobile layouts. The comment overlay switches from side-by-side to stacked below 768px and goes full-screen below 500px. Chat shows one pane at a time below 900px, and the style board switches between Fits and Archive with tabs below 900px.
@@ -41,7 +43,7 @@ All routes except `/login`, `/signup`, and the 404 sit behind `ProtectedRoutes`,
 | `/profile`, `/profile/:username` | Profile: yours, or anyone's by username | Working |
 | `/chat`, `/chat/:username` | Chat: your chats on the right, the open chat in the middle | Working |
 | `/styleboard` | Style board: planned fits in the middle, your Archive of pieces on the right | Working |
-| `/settings`, `/settings/:section` | Settings: Account info and Edit profile | Working |
+| `/settings`, `/settings/:section` | Settings with Account info, Edit profile and Privacy & safety | Working |
 | `/login`, `/signup` | Auth | Working |
 | anything else | 404 page | Working |
 
@@ -68,7 +70,7 @@ Design tokens (colors, type scale, a 5px-based spacing scale, radii, three butto
 ```
 Archive/
 ├── firebase/
-│   ├── firestore.rules      # Firestore security rules (source of truth, deployed with npm run deploy:rules)
+│   ├── firestore.rules      # Firestore security rules
 │   ├── storage.rules        # Storage security rules
 │   └── firestore.indexes.json   # Composite index + field overrides the queries need
 ├── eval/
@@ -85,7 +87,9 @@ Archive/
 │   │   ├── post.service.ts      # Posts, likes, comments, comment likes
 │   │   ├── storage.service.ts   # Image compression + upload
 │   │   ├── profile.service.ts   # Profile lookups (cached) and profile edits
-│   │   ├── follow.service.ts    # Follow/unfollow (mirrored docs + counters in one batch)
+│   │   ├── follow.service.ts    # Follow/unfollow, private blocks and paginated lists
+│   │   ├── settings.service.ts  # Private messaging preferences
+│   │   ├── limits.service.ts    # Comment and message cooldowns
 │   │   ├── chat.service.ts      # Live chats and messages (onSnapshot), send/edit/unsend, read state
 │   │   ├── archive.service.ts   # Style board Archive: favorite a post's piece, add your own, remove (onSnapshot)
 │   │   └── fit.service.ts       # Style board fits: create, edit, delete (onSnapshot)
@@ -111,6 +115,9 @@ Timestamps are written with `serverTimestamp()` (the rules only accept the serve
 users/{uid}                                   UserInfo (carries followerCount + followingCount)
 users/{uid}/followers/{followerUid}           Follow   doc ID = the follower's UID
 users/{uid}/following/{followedUid}           Follow   doc ID = the followed user's UID
+users/{uid}/private/settings                 PrivateSettings (whoCanMessage)
+users/{uid}/private/limits                   Last comment and message timestamps and paths
+users/{uid}/blocked/{blockedUid}             Private block (uid, createdAt)
 users/{uid}/archive/{pieceId}                 ArchivedPiece   private; doc ID = postId_pieceIndex for favorites
 users/{uid}/fits/{fitId}                      Fit   private; optional name + five sections of pieces
 usernames/{username}                          { uid, username, createdAt }   create-only, enforces uniqueness
@@ -132,10 +139,11 @@ Storage paths are `posts/{uid}/{timestamp}.jpg` and `profile/{uid}/{timestamp}.j
 
 ## Security rules
 
-`firebase/firestore.rules` and `firebase/storage.rules` are the source of truth. The Firebase CLI is installed as a dev dependency for the emulator, but `.firebaserc` only points at the demo project, so after any change the rules are still pasted into the Firebase console and published by hand. Any service-layer change to a document shape or write pattern has to land in the rules at the same time, since the rules validate exact field sets on every write.
+Firestore and Storage rules control who can read or change data. When enabled, Firebase App Check also checks that requests come from the app without asking people to solve a CAPTCHA.
 
 Highlights:
 
+- Each new comment or message writes its path and server timestamp to the sender's private limits document in the same batch. The rules require five seconds between comments and one second between messages across all posts and chats. A new chat preview requires its matching message.
 - Everything is denied unless a `match` block allows it, and subcollections need their own nested blocks.
 - Writes are split into `create` / `update` / `delete` with per-operation field validation. Multiple `allow update` cases are additive, so each one pins its own allowed field set with `diff().affectedKeys().hasOnly([...])`.
 - Like counters are bound to the caller's own like doc via `exists()` / `existsAfter()`, so they can't drift.
@@ -164,10 +172,11 @@ The baseline is in place: profiles, following, chat, settings, and now the style
 - Comment replies, shown under each comment in an accordion.
 - Style board: pictures for pieces (starting with the post's photo on favorites, then letting posters mark where each piece is in their photo), a comment count per piece on post cards, and reordering fits.
 - Cloud Functions for the things client rules can't cover: cleaning up orphaned likes/comments when a post is deleted, fuller account deletion (posts, follows, chats, and images), server-side counter integrity for comments, the chat preview, and push notifications. The plan lives in the project's planning notes.
-- Deploying rules with the Firebase CLI instead of console copy-paste.
+
+---
 
 ## Known issues
 
-- `npm run lint` reports three errors in older code: an `any` in `PostDescription.tsx` and two `as const` suggestions in `storage.service.ts`.
-- Deleting an account removes the profile, the login, and the style board, but leaves the user's posts, comments, likes, follow docs, chats, and images behind (and other users' follower/following counts stay inflated) until the account deletion Cloud Function exists.
+- `npm run lint` reports three Fast Refresh warnings in the alert and authentication contexts.
+- Deleting an account removes the profile, the login, and the style board, but leaves the user's posts, comments, likes, follow docs, chats, images, private settings, timers and blocks behind (and other users' follower/following counts stay inflated) until the account deletion Cloud Function exists.
 - The upload field sometimes needs the image picked twice before the preview appears.

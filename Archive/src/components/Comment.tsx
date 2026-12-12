@@ -1,3 +1,4 @@
+import { useUserAuth } from '../auth/UserAuthContext';
 import './Comment.css';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { useState, useEffect, useRef } from 'react';
@@ -52,6 +53,7 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
 
     const [liked, setLiked] = useState(initiallyLiked);
 
+    const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
 
     // Older comments were written before likeCount existed, so fall back to 0 rather than rendering undefined.
@@ -81,6 +83,8 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
 
     // Same optimistic update as the post like button in PostCard: flip the UI right away, then reconcile with whatever the server says the new state actually is.
     const handleLike = async () => {
+        if (!liked && !requireVerification("like comments")) return;
+
         if (!currentUserId) return;
 
         const isLiked = liked;

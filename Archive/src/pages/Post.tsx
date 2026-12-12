@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { useUserAuth } from "../auth/UserAuthContext";
 import { useState } from "react";
 import TopBar from "../components/TopBar";
 import LeftSideBar from "../components/LeftSideBar";
@@ -11,6 +13,7 @@ const Post = () => {
   // Setting up a state that will be used to hold the image preview.
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
+  const { emailVerified } = useUserAuth();
   const { showAlert } = useAlert();
 
   // This function will be called when the user uploads an image, passing the image preview to the parent component.
@@ -42,17 +45,23 @@ const Post = () => {
           <LeftSideBar />
         </div>
         <div className="post-container">
-          <UploadPhotoField
-            imagePreview={imagePreview}
-            onImageChange={handleImageChange}
-            onRemoveImage={handleRemoveImage}
-            onError={handleError}
-          />
-          <PostDescription
-            imagePreview={imagePreview}
-            onSuccess={handleReset}
-            onError={handleError}
-          />
+          {!emailVerified ? (
+            <p>Verify your email to post. <Link className="message-link" to="/settings/account-info">Account info</Link></p>
+          ) : (
+            <>
+              <UploadPhotoField
+                imagePreview={imagePreview}
+                onImageChange={handleImageChange}
+                onRemoveImage={handleRemoveImage}
+                onError={handleError}
+              />
+              <PostDescription
+                imagePreview={imagePreview}
+                onSuccess={handleReset}
+                onError={handleError}
+              />
+            </>
+          )}
         </div>
       </div>
     </div>

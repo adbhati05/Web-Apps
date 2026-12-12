@@ -6,7 +6,7 @@ import { postService, type PostCursor } from '../services/post.service';
 import { profileService } from '../services/profile.service';
 import { archiveService } from '../services/archive.service';
 import { useAlert } from '../alerts/AlertContext';
-import { useSignedInUser } from '../auth/UserAuthContext';
+import { useSignedInUser, useUserAuth } from '../auth/UserAuthContext';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Post, UserInfo } from '../types';
 import { logError } from '../utils/logger';
@@ -48,6 +48,7 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
     // Each post's author profile (UID -> profile). Posts only store the author's uid and username, so this is where the profile picture and the link to their profile come from.
     const [authors, setAuthors] = useState<Record<string, UserInfo>>({});
 
+    const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
     const { uid: currentUserId } = useSignedInUser();
 
@@ -153,6 +154,8 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
     // The Favorite option in a piece's menu: copies that piece into the signed-in user's style board archive.
     // The archive shows who the piece is from, so the post author's live username is used when their profile has loaded (same as the card's header), falling back to the one stored on the post.
     const handlePieceFavorite = async (post: Post, pieceIndex: number) => {
+        if (!requireVerification("favorite pieces")) return;
+
         try {
             // pieceIndex is only the piece's position in the card being shown. The archive (and the rules) identify it by the piece's own id from here on.
             const added = await archiveService.favoritePiece(currentUserId, post, post.pieces[pieceIndex], authors[post.uid]?.username ?? post.username);

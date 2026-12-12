@@ -114,6 +114,10 @@
     background-color: var(--color-accent);
 }
 
+.account-info-verify {
+    margin-left: var(--space-sm);
+}
+
 .account-info-button-danger {
     background-color: var(--color-danger);
 }

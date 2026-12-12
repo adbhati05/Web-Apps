@@ -2,7 +2,7 @@
 import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, writeBatch, increment, type Firestore } from 'firebase/firestore';
-import { startEnv, clearAll, stopEnv, as, anon, seed, now, minutesAgo } from './helpers';
+import { startEnv, clearAll, stopEnv, as, unverified, anon, seed, now, minutesAgo } from './helpers';
 
 beforeAll(startEnv);
 beforeEach(clearAll);
@@ -138,3 +138,6 @@ describe('read and update', () => {
     it('follow docs cannot be updated', () =>
         assertFails(setDoc(doc(as('bob'), 'users/bob/following/alice'), followDoc('alice'))));
 });
+
+it('an unverified account cannot follow', () =>
+    assertFails(followBatch(unverified('bob'), 'bob', 'alice', true)));

@@ -1,3 +1,5 @@
+import { useUserAuth } from '../auth/UserAuthContext';
+import { WriteLimitError } from '../services/limits.service';
 import './ChatThread.css';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { useState, useEffect, useRef } from 'react';
@@ -52,6 +54,7 @@ const ChatThread = ({ myUid, otherProfile, chat }: ChatThreadProps) => {
     const [sending, setSending] = useState(false);
 
     // Failed sends, edits, and unsends are reported as alerts (see AlertContext).
+    const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
 
     // At most one of these is set at a time: the message being replied to, or your own message being edited. Either one shows a bar above the input saying so.
@@ -161,6 +164,8 @@ const ChatThread = ({ myUid, otherProfile, chat }: ChatThreadProps) => {
     };
 
     const handleSend = async () => {
+        if (!editing && !requireVerification("send messages")) return;
+
         // Guarding against empty messages and double submits (pressing Enter twice quickly, for instance).
         if (!trimmedDraft || sending) return;
 
@@ -183,10 +188,17 @@ const ChatThread = ({ myUid, otherProfile, chat }: ChatThreadProps) => {
             // Only cleared once the write succeeds, so a failed message isn't lost and can just be sent again.
             setDraft('');
         } catch (error) {
-            logError(editing ? "Failed to edit message:" : "Failed to send message:", error);
+            if (error instanceof WriteLimitError) {
+                showAlert('warning', error.message);
+            } else if (!editing && error instanceof Error && 'code' in error && error.code === 'permission-denied') {
+                // Recipient settings and blocks are private, so the rules only disclose the denial.
+                showAlert('warning', "This account isn't accepting messages.");
+            } else {
+                logError(editing ? "Failed to edit message:" : "Failed to send message:", error);
 
-            // An edit past the 15 minute window gets rejected by the rules even if the Edit option was still showing when it was picked.
-            showAlert("error", editing ? "Couldn't save your edit (messages can only be edited for 15 minutes)." : "Couldn't send your message. Try again.");
+                // An edit past the 15 minute window gets rejected by the rules even if the Edit option was still showing when it was picked.
+                showAlert("error", editing ? "Couldn't save your edit (messages can only be edited for 15 minutes)." : "Couldn't send your message. Try again.");
+            }
         }
         setSending(false);
     };

@@ -29,7 +29,10 @@ const AlertStack = ({ alerts, onDismiss }: AlertStackProps) => {
                     className={`alert-stack-item alert-stack-item-${alert.type}${alert.leaving ? ' alert-stack-item-leaving' : ''}`}
                 >
                     <span className='alert-stack-icon'>{ICONS[alert.type]}</span>
-                    <p className='alert-stack-message'>{alert.message}</p>
+                    <p className='alert-stack-message'>
+                        {alert.message}
+                        {alert.link && <> <a className='message-link' href={alert.link.href}>{alert.link.label}</a></>}
+                    </p>
                     <button className='alert-stack-close' onClick={() => onDismiss(alert.id)} aria-label="Dismiss">
                         <BsX />
                     </button>

@@ -1,6 +1,6 @@
 // This will include all Firebase functionality for following/unfollowing users.
 // A follow is stored twice, once on each side (users/{target}/followers/{me} and users/{me}/following/{target}), so either user's list is one subcollection read. Both counters on the user docs move in the same batch, which the security rules require.
-import { doc, getDoc, getDocs, collection, writeBatch, increment, serverTimestamp, query, orderBy, startAfter, limit } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, getDoc, getDocs, collection, writeBatch, increment, serverTimestamp, query, orderBy, startAfter, limit } from 'firebase/firestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
@@ -18,7 +18,7 @@ export type FollowPage = {
 };
 
 // Fetches one page of users/{uid}/{list} (followers or following), most recent follows first. Same cursor and FOLLOW_PAGE_SIZE + 1 approach as postService.getPosts.
-const getFollowPage = async (uid: string, list: 'followers' | 'following', cursor?: PostCursor): Promise<FollowPage> => {
+const getFollowPage = async (uid: string, list: 'followers' | 'following' | 'blocked', cursor?: PostCursor): Promise<FollowPage> => {
     const constraints: QueryConstraint[] = [
         orderBy("createdAt", "desc"),
         ...(cursor ? [startAfter(cursor)] : []),
@@ -36,6 +36,23 @@ const getFollowPage = async (uid: string, list: 'followers' | 'following', curso
 };
 
 export const followService = {
+    // Blocks use the same UID and timestamp shape as follows, but only the owner can see them.
+    async isBlocked(uid: string, target: string): Promise<boolean> {
+        return (await getDoc(doc(db, 'users', uid, 'blocked', target))).exists();
+    },
+
+    async block(uid: string, target: string): Promise<void> {
+        await setDoc(doc(db, 'users', uid, 'blocked', target), { uid: target, createdAt: serverTimestamp() });
+    },
+
+    async unblock(uid: string, target: string): Promise<void> {
+        await deleteDoc(doc(db, 'users', uid, 'blocked', target));
+    },
+
+    async getBlocked(uid: string, cursor?: PostCursor): Promise<FollowPage> {
+        return getFollowPage(uid, 'blocked', cursor);
+    },
+
     // Checks whether myUid currently follows targetUid by looking for the doc in my own following subcollection.
     async isFollowing(myUid: string, targetUid: string): Promise<boolean> {
         const followingDoc = await getDoc(doc(db, "users", myUid, "following", targetUid));

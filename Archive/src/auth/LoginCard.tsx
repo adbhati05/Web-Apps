@@ -1,7 +1,7 @@
 import "./LoginCard.css";
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { useNavigate, useLocation, Link } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { useUserAuth } from "./UserAuthContext";
 import ForgotPasswordModal from "./ForgotPasswordModal";
 import { useAlert } from "../alerts/AlertContext";
@@ -17,10 +17,6 @@ const LoginCard = () => {
 
   const navigate = useNavigate();
   const { signIn } = useUserAuth();
-
-  // ProtectedRoutes saves the page someone was headed to (state.from) before sending them here, so signing in can take them back to it instead of always going home.
-  const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
   const { showAlert } = useAlert();
 
   // True while the sign-in request is in flight, which disables the button (so it can't be clicked twice) and changes its label.
@@ -49,7 +45,7 @@ const LoginCard = () => {
     setSubmitting(true);
     try {
       await signIn(userLoginInfo.email, userLoginInfo.password);
-      navigate(from, { replace: true });
+      navigate("/", { replace: true });
     } catch (caught) {
       logError("An error occurred while logging in: ", caught);
 

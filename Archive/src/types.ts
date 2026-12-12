@@ -158,3 +158,8 @@ export interface Fit {
     createdAt: string;
     updatedAt?: string; // Only set once the fit is edited.
 }
+
+// Kept separate from UserInfo since other people can read a profile.
+export interface PrivateSettings {
+    whoCanMessage: 'everyone' | 'following' | 'nobody';
+}

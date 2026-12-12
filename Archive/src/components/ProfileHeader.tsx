@@ -1,4 +1,5 @@
 import './ProfileHeader.css';
+import ProfileMenu from './ProfileMenu';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import type { UserInfo } from '../types';
 
@@ -26,7 +27,10 @@ const ProfileHeader = ({ profile, postCount, isOwnProfile, onEditClick, onStyleB
                 <div className='profile-header-info'>
                     <div className='profile-header-top'>
                         <div className='profile-header-names-container'>
-                            <h2 className='profile-header-username'>{profile.username}</h2>
+                            <div className='profile-header-username-row'>
+                                <h2 className='profile-header-username'>{profile.username}</h2>
+                                {!isOwnProfile && <ProfileMenu key={profile.uid} profile={profile} />}
+                            </div>
                             <h2 className='profile-header-name'>{profile.displayName}</h2>
                         </div>
                     </div>
