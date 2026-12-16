@@ -1,17 +1,19 @@
+import NotificationSettings from "../components/NotificationSettings";
 import PrivacySettings from "../components/PrivacySettings";
 import TopBar from "../components/TopBar";
 import EditProfileForm from "../components/EditProfileForm";
 import AccountInfoForm from "../components/AccountInfoForm";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useSignedInUser } from "../auth/UserAuthContext";
-import { BsShieldLock, BsPersonCircle, BsInfoCircle, BsChevronRight, BsChevronLeft } from "react-icons/bs";
+import { BsBell, BsShieldLock, BsPersonCircle, BsInfoCircle, BsChevronRight, BsChevronLeft } from "react-icons/bs";
 import "./Settings.css";
 
 // Every section of the settings page. The left side bar is built from this list and :section in the URL picks which one is open, so adding a new setting is one entry here plus its component below.
 const SETTINGS_SECTIONS = [
   { id: "account-info", label: "Account info", icon: <BsInfoCircle /> },
   { id: "edit-profile", label: "Edit profile", icon: <BsPersonCircle /> },
-  { id: "privacy-safety", label: "Privacy & safety", icon: <BsShieldLock /> },
+  { id: "notifications", label: "Notifications", icon: <BsBell /> },
+  { id: "privacy-safety", label: "Privacy & Safety", icon: <BsShieldLock /> },
 ];
 
 const Settings = () => {
@@ -62,6 +64,8 @@ const Settings = () => {
           ) : activeSection === "edit-profile" ? (
             // key resets the form's drafts if a different account signs in, since useState only reads its starting value once.
             <EditProfileForm key={userInfo.uid} profile={userInfo} />
+          ) : activeSection === "notifications" ? (
+            <NotificationSettings key={userInfo.uid} uid={userInfo.uid} />
           ) : activeSection === "privacy-safety" ? (
             <PrivacySettings key={userInfo.uid} uid={userInfo.uid} />
           ) : null}

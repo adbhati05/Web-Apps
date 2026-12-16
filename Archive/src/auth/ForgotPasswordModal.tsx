@@ -34,7 +34,15 @@ const ForgotPasswordModal = ({ initialEmail, onClose }: ForgotPasswordModalProps
 
     setSending(true);
     try {
-      await authService.resetPassword(email.trim());
+      const seconds = await authService.resetPassword(email);
+
+      // Keep the form open so the user can correct the address or retry after the cooldown.
+      if (seconds) {
+        showAlert("warning", `Wait ${seconds} ${seconds === 1 ? "second" : "seconds"} before requesting another reset link for this address.`);
+        setSending(false);
+        return;
+      }
+
       showAlert("success", "If an account uses that email, we sent it a link to reset your password.");
       onClose();
     } catch (caught) {

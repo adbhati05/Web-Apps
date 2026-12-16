@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, increment, collectionGroup, query, where, documentId } from 'firebase/firestore';
-import { startEnv, clearAll, stopEnv, as, anon, seed, now, minutesAgo, validComment, validLike, seedPost, likeInBatch, commentInBatch, deleteCommentInBatch } from './helpers';
+import { startEnv, clearAll, stopEnv, as, anon, seed, now, minutesAgo, validComment, validLike, seedPost, likeInBatch, commentInBatch } from './helpers';
 
 beforeAll(startEnv);
 beforeEach(clearAll);
@@ -13,7 +13,6 @@ const POST = 'p1';
 const COMMENT = 'c1';
 const commentRef = (uid: string) => doc(as(uid), 'posts', POST, 'comments', COMMENT);
 
-// Every create goes through commentInBatch (the comment plus commentCount +1, like postService.addComment), so the counter isn't what rejects the failing cases below.
 const addComment = (uid: string, data: Record<string, unknown>) => commentInBatch(as(uid), POST, COMMENT, data);
 
 const seedComment = () => seed(db => setDoc(doc(db, 'posts', POST, 'comments', COMMENT), validComment('bob', COMMENT)));
@@ -31,7 +30,7 @@ describe('comments read', () => {
 });
 
 describe('comments create', () => {
-    it('a valid comment as yourself with likeCount 0 (and the counter moving)', () =>
+    it('a valid comment as yourself with likeCount 0', () =>
         assertSucceeds(addComment('carol', validComment('carol', COMMENT))));
 
     it('cannot comment as someone else', () =>
@@ -65,15 +64,18 @@ describe('comments create', () => {
     it('username has to be a valid username (no oversized strings)', () =>
         assertFails(addComment('carol', { ...validComment('carol', COMMENT), username: 'x'.repeat(1000) })));
 
-    // The other half of the commentCount pairing: a comment can't exist without the counter moving, which also proves the post is real.
-    it('a comment cannot be added without the post\'s commentCount moving', () =>
+    it('a comment needs its private cooldown write', () =>
         assertFails(setDoc(commentRef('carol'), validComment('carol', COMMENT))));
 
-    it('the counter has to move by exactly 1', () => {
+    it('the client cannot set the counter', () => {
         const db = as('carol');
         const batch = writeBatch(db);
+
+        // Pairing a valid comment with its required cooldown to isolate the forbidden counter write.
         batch.set(doc(db, 'posts', POST, 'comments', COMMENT), validComment('carol', COMMENT));
-        batch.update(doc(db, 'posts', POST), { commentCount: increment(2) });
+        batch.set(doc(db, 'users/carol/private/limits'), { lastCommentAt: now(), lastCommentAtPath: commentRef('carol').path });
+
+        batch.update(doc(db, 'posts', POST), { commentCount: increment(1) });
         return assertFails(batch.commit());
     });
 
@@ -143,20 +145,27 @@ describe('comments update: author editing text', () => {
 describe('comments delete', () => {
     beforeEach(seedComment);
 
-    it('author can delete their comment (with the counter)', () =>
-        assertSucceeds(deleteCommentInBatch(as('bob'), POST, COMMENT)));
+    it('author can delete their comment', () =>
+        assertSucceeds(deleteDoc(doc(as('bob'), 'posts', POST, 'comments', COMMENT))));
+
+    it('clients cannot decrement the count when deleting a comment', () => {
+        const db = as('bob');
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'posts', POST, 'comments', COMMENT));
+
+        // The author may remove the comment, but the trigger owns the decrement.
+        batch.update(doc(db, 'posts', POST), { commentCount: increment(-1) });
+        return assertFails(batch.commit());
+    });
 
     it('post owner can delete any comment on their post (moderation)', () =>
-        assertSucceeds(deleteCommentInBatch(as('alice'), POST, COMMENT)));
-
-    it('a comment cannot be deleted without the counter moving', () =>
-        assertFails(deleteDoc(commentRef('bob'))));
+        assertSucceeds(deleteDoc(doc(as('alice'), 'posts', POST, 'comments', COMMENT))));
 
     it('a third party cannot delete it', () =>
-        assertFails(deleteCommentInBatch(as('carol'), POST, COMMENT)));
+        assertFails(deleteDoc(doc(as('carol'), 'posts', POST, 'comments', COMMENT))));
 
     it('signed-out visitors cannot delete it', () =>
-        assertFails(deleteCommentInBatch(anon(), POST, COMMENT)));
+        assertFails(deleteDoc(doc(anon(), 'posts', POST, 'comments', COMMENT))));
 });
 
 describe('posts/{postId}/comments/{commentId}/likes/{uid}', () => {
@@ -178,7 +187,7 @@ describe('posts/{postId}/comments/{commentId}/likes/{uid}', () => {
         await assertFails(getDoc(doc(anon(), 'posts', POST, 'comments', COMMENT, 'likes', 'carol')));
     });
 
-    it('a user can create their own like doc (with the counter)', () =>
+    it('a user can create their own like doc', () =>
         assertSucceeds(likeAs('carol', 'carol')));
 
     it('cannot create a like doc under another uid', () =>
@@ -195,7 +204,7 @@ describe('posts/{postId}/comments/{commentId}/likes/{uid}', () => {
         await assertFails(updateDoc(doc(as('carol'), 'posts', POST, 'comments', COMMENT, 'likes', 'carol'), { createdAt: now() }));
     });
 
-    it('owner can delete their like doc (with the counter), others cannot', async () => {
+    it('owner can delete their like doc, others cannot', async () => {
         await seed(db => Promise.all([
             setDoc(doc(db, 'posts', POST, 'comments', COMMENT, 'likes', 'carol'), validLike('carol')),
             updateDoc(doc(db, 'posts', POST, 'comments', COMMENT), { likeCount: 1 }),

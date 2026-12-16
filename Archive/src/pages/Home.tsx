@@ -22,9 +22,7 @@ const Home = () => {
     <div>
       <TopBar />
       <div className="home-main-layout">
-        <div className="home-left-side-bar">
-          <LeftSideBar />
-        </div>
+        <LeftSideBar />
         <div className="post-feed">
           <PostFeed onCommentClick={(post) => openOverlay(post)} onPieceCommentClick={(post, pieceIndex) => openOverlay(post, pieceIndex)} />
         </div>

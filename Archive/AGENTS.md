@@ -11,7 +11,10 @@ This directory contains a React 19, TypeScript, and Vite frontend for a Firebase
 - `npm run build` runs strict TypeScript project checks and creates the production bundle in `dist/`.
 - `npm run lint` checks all TypeScript and TSX files with ESLint.
 - `npm run preview` serves the built bundle for a local production check.
-- `npm run emulators` starts local Firestore and Storage. `npm run test:rules` starts them for Vitest and shuts them down afterwards. Both require Java.
+- `npm run emulators` builds Functions and starts local Auth, Firestore, Storage, Functions and the Emulator UI. `npm run test:rules` starts its own Firestore and Storage emulators. Stop interactive emulators before running rules tests. Both require Java.
+- Use Node 22 and install Functions dependencies with `npm --prefix functions ci`. Run `npm run build:functions` or `npm --prefix functions run build:watch` to compile `functions/src/` to `functions/lib/`.
+- `npm run test:functions` runs Vitest in `functions/test/` against the running demo emulators. Test direct calls and actual trigger wiring. Clean up only the fixtures each test creates.
+- `npm run deploy:functions` deploys to real dev. Only deploy when requested.
 - `npm run deploy:rules` runs the suite and publishes Firestore rules, indexes and Storage rules to the real dev project. Reserve it for requested deployments.
 
 ## Coding Style & Naming Conventions
@@ -21,6 +24,10 @@ Follow the existing TypeScript/TSX style and keep strict typing intact. Use Pasc
 ## Testing Guidelines
 
 Run `npm run lint` and `npm run build`, then exercise affected routes and Firebase flows. For rule changes, update the matching `eval/tests/*.test.ts` and run `npm run test:rules` against `demo-archive`. The shared `as(uid)` helper represents a verified account. Use `unverified(uid)` to check email restrictions. No component or browser test runner is configured.
+
+## Cloud Functions
+
+Export handlers through `functions/src/index.ts`. Keep Admin SDK access server-side and check caller identity, recent authentication for sensitive operations, App Check and input validity. Triggers own chat previews, comment counts, username propagation and cleanup. Keep them safe under duplicate and out-of-order delivery. onEmailCreated sends private mail documents through Resend. The public confirmation pages check the Firebase operation before applying the code. Derive verification receipt recipients from Auth and the private queue. Mock Resend and FCM locally. Never log recipients or action links.
 
 ## Application Conventions
 

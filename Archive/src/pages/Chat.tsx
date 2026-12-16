@@ -9,23 +9,20 @@ import { useSignedInUser } from "../auth/UserAuthContext";
 import { chatService } from "../services/chat.service";
 import { followService } from "../services/follow.service";
 import { profileService } from "../services/profile.service";
-import type { Chat as ChatDoc, UserInfo } from "../types";
+import { useChats } from "../utils/useChats";
+import type { UserInfo } from "../types";
 import "./Chat.css";
 import { logError } from "../utils/logger";
 
 // This page handles both /chat (just the list of people to message) and /chat/:username (an open chat with that user).
 // The middle is the open chat (ChatThread), and the right side bar is everyone you can message (ChatList): your existing chats first, then people you follow that you haven't messaged yet.
-// (The type is imported as ChatDoc since this page component is already called Chat.)
 const Chat = () => {
   // Same useParams idea as the Profile page: :username is whoever the open chat is with, undefined on plain /chat.
   const { username } = useParams<{ username: string }>();
   const userInfo = useSignedInUser();
   const myUid = userInfo.uid;
 
-  // Every chat you're in, kept live by the listener below.
-  const [chats, setChats] = useState<ChatDoc[]>([]);
-  const [chatsLoading, setChatsLoading] = useState(true);
-  const [chatsError, setChatsError] = useState(false);
+  const { chats, chatsLoading, chatsError } = useChats();
 
   // UIDs of everyone you follow, used for the "start a chat" part of the list.
   const [followingUids, setFollowingUids] = useState<string[]>([]);
@@ -37,24 +34,6 @@ const Chat = () => {
   const [otherProfile, setOtherProfile] = useState<UserInfo | null>(null);
   const [otherLoading, setOtherLoading] = useState(false);
   const [otherNotFound, setOtherNotFound] = useState(false);
-
-  // Starts the chat list listener when the page opens. The cleanup unsubscribes it when leaving the page, otherwise it would keep running in the background.
-  useEffect(() => {
-    const unsubscribe = chatService.subscribeToChats(
-      myUid,
-      (updatedChats) => {
-        setChats(updatedChats);
-        setChatsLoading(false);
-      },
-      (error) => {
-        logError("Failed to load chats:", error);
-        setChatsError(true);
-        setChatsLoading(false);
-      }
-    );
-
-    return () => unsubscribe();
-  }, [myUid]);
 
   // Fetches who you follow once. It's a one-time read rather than a listener, so following someone new shows up here after a reload (or the next visit to this page).
   // Only the first page (the FOLLOW_PAGE_SIZE people you followed most recently): this part of the list is just suggestions of who to message, so it doesn't need everyone, and each one costs a profile lookup.
@@ -126,9 +105,7 @@ const Chat = () => {
       <TopBar />
       {/* chat-thread-open tells the CSS that a chat is open. At smaller screen sizes only one of the two panes fits, so it decides whether the chat or the list is the one showing (same idea as the Settings page). */}
       <div className={`chat-main-layout${username ? " chat-thread-open" : ""}`}>
-        <div className="chat-left-side-bar">
-          <LeftSideBar />
-        </div>
+        <LeftSideBar />
         <div className="chat-container">
           {!username ? (
             <div className="chat-empty-state">

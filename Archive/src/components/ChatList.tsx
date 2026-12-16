@@ -1,4 +1,5 @@
 import './ChatList.css';
+import { isUnread } from '../utils/useChats';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { Link } from 'react-router-dom';
 import LoadingSpinner from './LoadingSpinner';
@@ -37,9 +38,7 @@ const ChatList = ({ myUid, chats, followingUids, profiles, activeUid, loading, e
 
     // Renders one row of the list: picture, username, and (for existing chats) the latest message and its time.
     const renderRow = (profile: UserInfo, chat?: Chat) => {
-        // Unread means the latest message is from the other person and is newer than when you last opened the chat (ISO strings compare correctly as plain strings).
-        // A message the other person unsent doesn't count, since there's nothing left to read.
-        const unread = !!chat && !chat.lastMessage.unsent && chat.lastMessage.senderId !== myUid && (chat.lastRead[myUid] ?? '') < chat.lastMessage.createdAt;
+        const unread = chat && isUnread(chat, myUid);
 
         // An unsent latest message has its text emptied on the preview (see chatService.unsendMessage), so the row says what happened instead.
         const mine = chat?.lastMessage.senderId === myUid;

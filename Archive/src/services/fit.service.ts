@@ -1,6 +1,6 @@
 // This will include all Firebase functionality for the style board's planned fits (users/{uid}/fits).
 // Fits are private like the archive, and also use an onSnapshot listener so the board updates on its own after a fit is added, edited, or deleted.
-import { collection, doc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, serverTimestamp, deleteField } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
 import type { Fit, FitSection } from '../types';
@@ -53,13 +53,5 @@ export const fitService = {
 
     async deleteFit(myUid: string, fitId: string): Promise<void> {
         await deleteDoc(doc(db, "users", myUid, "fits", fitId));
-    },
-
-    // Deletes all of the user's fits, used by authService.deleteAccount alongside archiveService.deleteAll.
-    async deleteAll(myUid: string): Promise<void> {
-        const snapshot = await getDocs(collection(db, "users", myUid, "fits"));
-        const batch = writeBatch(db);
-        snapshot.docs.forEach(fitDoc => batch.delete(fitDoc.ref));
-        await batch.commit();
     }
 };

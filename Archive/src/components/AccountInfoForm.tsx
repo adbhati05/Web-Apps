@@ -31,8 +31,13 @@ const getErrorMessage = (error: unknown, fallback: string): string => {
             return "That email is already used by another account.";
         case 'auth/invalid-email':
             return "That email address isn't valid.";
+
+        // Showing the same guidance for cooldowns reported by Functions and Auth.
+        case 'functions/resource-exhausted':
         case 'auth/too-many-requests':
             return "Too many attempts. Wait a bit and try again.";
+
+        case 'functions/failed-precondition':
         case 'auth/requires-recent-login':
             return "For security, log out and back in, then try again.";
     }
@@ -111,6 +116,11 @@ const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
             await authService.resendVerification();
             showAlert('success', "Verification email sent. Check your inbox.");
         } catch (error) {
+            if ((error as { code?: string }).code === 'functions/resource-exhausted') {
+                showAlert('warning', "Please wait a minute between verification emails.");
+                return;
+            }
+
             logError("Couldn't resend verification email", error);
             showAlert('error', "Couldn't send the email. Wait a moment and try again.");
         } finally {
@@ -133,7 +143,7 @@ const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
             await authService.changeEmail(trimmedEmail, emailPassword);
 
             // The email doesn't actually change until the link is clicked (see changeEmail in auth.service), so the message says what happens next.
-            showAlert('success', `We sent a link to ${trimmedEmail}. Your email will change once you click it, and you may need to log in again afterwards.`);
+            showAlert('success', `We sent a link to ${trimmedEmail}. Your email will change once you confirm it, and you may need to log in again afterwards.`);
             setNewEmail('');
             setEmailPassword('');
         } catch (error) {
@@ -318,7 +328,7 @@ const AccountInfoForm = ({ profile }: { profile: UserInfo }) => {
 
             <div className='account-info-section'>
                 <h3 className='account-info-section-title'>Delete account</h3>
-                <p className='account-info-detail'>Permanently deletes your account and profile. This can't be undone.</p>
+                <p className='account-info-detail'>Permanently deletes your profile, posts, style board and chats. Conversations disappear for both participants. This can't be undone.</p>
 
                 {/* The first click only opens this confirmation box. The account is only deleted from the button inside it, once the password is entered. */}
                 {confirmingDelete ? (

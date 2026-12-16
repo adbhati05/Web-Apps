@@ -7,6 +7,10 @@
     "rules": "firebase/storage.rules"
   },
   "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
     "firestore": {
       "host": "127.0.0.1",
       "port": 8080
@@ -33,6 +37,7 @@
       "disallowLegacyRuntimeConfig": true,
       "ignore": [
         "node_modules",
+        "test",
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log",
@@ -42,5 +47,19 @@
         "npm --prefix \"$RESOURCE_DIR\" run build"
       ]
     }
-  ]
+  ],
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
 }

@@ -1,6 +1,6 @@
 import { it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, increment } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { startEnv, clearAll, stopEnv, as, unverified, seed, now, minutesAgo, seedUser, seedPost,
     validPost, postInBatch, validComment, commentInBatch, likeInBatch } from './helpers';
 
@@ -62,7 +62,6 @@ it('a comment needs its own timer even when the post counter moves correctly', a
     const db = as('bob');
     const batch = writeBatch(db);
     batch.set(doc(db, 'posts/p1/comments/c1'), validComment('bob', 'c1'));
-    batch.update(doc(db, 'posts/p1'), { commentCount: increment(1) });
     await assertFails(batch.commit());
 });
 
@@ -83,4 +82,24 @@ it('the five second timer applies across posts and survives a message timer upda
     await assertFails(next());
     await seed(admin => updateDoc(doc(admin, limits.path), { lastCommentAt: minutesAgo(1) }));
     await assertSucceeds(next());
+});
+
+it('keeps delivery requests private and server-only', async () => {
+    const ref = doc(as('alice'), 'mail/action');
+
+    // Clients must neither read action links nor queue mail directly.
+    await assertFails(getDoc(ref));
+    await assertFails(setDoc(ref, { to: 'alice@example.com' }));
+});
+
+it('only allows the owner to manage their browser tokens', async () => {
+    const path = 'users/alice/private/tokens';
+    await assertSucceeds(setDoc(doc(as('alice'), path), { devices: ['test'] }));
+
+    // Checking that another account cannot inspect or clear the owner's tokens.
+    await assertFails(getDoc(doc(as('bob'), path)));
+    await assertFails(setDoc(doc(as('bob'), path), { devices: [] }));
+
+    // Even the owner is limited to ten browser registrations.
+    await assertFails(setDoc(doc(as('alice'), path), { devices: Array(11).fill('test') }));
 });

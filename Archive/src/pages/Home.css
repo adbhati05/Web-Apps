@@ -10,19 +10,6 @@
     box-shadow: var(--shadow-card);
 }
 
-/* This is for the left side bar (the flex: 1 statement ensures that each side bar takes up 1/5th of the entire container horizontally). */
-.home-left-side-bar {
-    flex: 1;
-    height: 100%;
-    overflow-y: auto;
-    /* This rule ensures that if the content in the side bar exceeds the height of the container, a scroll bar will appear (this will be in used in every rule set for side bars, post feeds, and other containers). */
-    background-color: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-top-left-radius: 10px;
-    border-bottom-left-radius: 10px;
-}
-
-/* Same logic used here for the right side bar as above, just that the border radius statements are dedicated for the top/bottom right corners of the bar. */
 .home-right-side-bar {
     flex: 1;
     height: 100%;
@@ -68,15 +55,6 @@
         border: none;
         border-radius: 0;
         box-shadow: none;
-    }
-
-    .home-left-side-bar {
-        flex: none;
-        height: auto;
-        background-color: transparent;
-        border: none;
-        overflow: visible; /* Lets the floating buttons' hover scale and shadows render outside the strip. */
-        margin-bottom: var(--space-md);
     }
 
     .post-feed {

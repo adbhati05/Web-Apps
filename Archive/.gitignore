@@ -32,3 +32,6 @@ planning/
 
 # Choosing to ignore the info folder for now, as it is strictly for internal use and codebase analytics.
 info/
+
+# Excluding generated Hosting cache.
+.firebase/

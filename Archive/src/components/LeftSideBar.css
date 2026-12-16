@@ -1,8 +1,26 @@
-/* Ensuring that the buttons are spaced away from the top and side borders of the side bar. */
-.spacing {
-    margin-top: var(--space-lg);
-    margin-left: var(--space-xl);
-    margin-right: var(--space-xl);
+/* All five main pages share the same full-height navigation frame. */
+.navigation-sidebar {
+    position: relative;
+    flex: 1;
+    min-width: 175px;
+    height: 100%;
+    background-color: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: 10px 0 0 10px;
+}
+
+/* Only the links scroll on short screens. The drawer stays aligned with the frame. */
+.sidebar-links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    height: 100%;
+    overflow-y: auto;
+    padding: var(--space-lg) clamp(var(--space-sm), 1.2vw, var(--space-xl));
+}
+
+.sidebar-links > * {
+    flex-shrink: 0;
 }
 
 /* This rule set makes the lines separating the links to other pages in the left side bar more appealing. */
@@ -66,22 +84,83 @@
     font-weight: bold;
 }
 
-/* Responsive: on mobile the nav becomes a row of floating, icon-only circular buttons detached from the page content below. */
-/* The !important flags are required to override Bootstrap's d-flex utility classes (flex-column/align-items-start) applied in the TSX, which use !important themselves. */
-@media (max-width: 500px) {
+/* The bell uses the same unread dot as the chat list. */
+.left-side-bar-button[aria-expanded] {
+    position: relative;
+}
 
-    /* The row is centered at 75% of the content container's width, with the buttons spread across it. */
-    .spacing {
-        width: 75%;
-        margin: 0 auto;
-        flex-direction: row !important;
-        align-items: center !important;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        row-gap: var(--space-md);
-        /* Maintains sizable gap between buttons */
-        margin-top: var(--space-md);
+.left-side-bar-button[aria-expanded="true"] {
+    background-color: var(--color-accent);
+}
+
+.left-side-bar-button .chat-list-unread-dot {
+    position: absolute;
+    top: var(--space-xs);
+    left: var(--space-2xl);
+}
+
+/* Clip the sliding panel at the sidebar edge so it never covers the links. */
+.notification-drawer {
+    position: absolute;
+    z-index: 20;
+    left: 100%;
+    /* Include the outer frame so the drawer and main container share the same curve. */
+    inset-block: calc(-2 * var(--border-width));
+    width: min(360px, 52vw);
+    overflow: clip;
+    pointer-events: none;
+}
+
+.notification-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background-color: var(--color-surface);
+    border: var(--border-width-thick) solid var(--color-border);
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    transform: translateX(-100%);
+}
+
+.notification-drawer:not([inert]) .notification-panel {
+    transform: translateX(0);
+    pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .notification-panel {
+        transition: transform 220ms ease-out;
+    }
+}
+
+/* On phones, keep the icon row above the drawer and slide over the content below. */
+@media (max-width: 500px) {
+    .navigation-sidebar {
+        position: static;
+        flex: none;
+        height: auto;
+        border: none;
+        background-color: transparent;
         margin-bottom: var(--space-md);
+    }
+
+    .sidebar-links {
+        width: min(100%, 360px);
+        margin: 0 auto;
+        padding: var(--space-md) 0;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        overflow: visible;
+    }
+
+    .notification-drawer {
+        inset: calc(var(--button-height-lg) + 3 * var(--space-md)) 0 0;
+        width: auto;
+    }
+
+    .notification-panel {
+        /* The mobile content has its own 10px corners without an outer frame. */
+        border-radius: calc(var(--radius-md) - var(--border-width));
     }
 
     .left-side-bar-line {

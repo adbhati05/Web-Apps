@@ -110,7 +110,7 @@ export interface Chat {
     participantIds: string[]; // Sorted. Queried with array-contains to find the current user's chats, and what the rules check for the list query.
     createdAt: string;
     updatedAt: string; // Bumped with every message (always equal to lastMessage.createdAt) so the list can be ordered by recent activity.
-    lastMessage: MessagePreview; // Always present, since the doc is created with the first message.
+    lastMessage: MessagePreview; // The chat list waits for the trigger to populate this field.
     lastRead: Record<string, string>; // Each participant's UID mapped to when they last opened the chat. Unread is just lastMessage.createdAt > lastRead[uid], and marking a chat read is one write instead of one per message. It also drives the "Seen" label under your last message.
 }
 

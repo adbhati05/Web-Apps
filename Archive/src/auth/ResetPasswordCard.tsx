@@ -16,7 +16,7 @@ type CodeStatus = "checking" | "invalid" | "ready";
 
 const ResetPasswordCard = () => {
   const [searchParams] = useSearchParams();
-  // Firebase's custom action URL is one setting for every email template, so links for other actions (like confirming an email change) would land here too. mode says which action a link is for, and only resetPassword codes are accepted here.
+  // Keep other email actions out of the password reset form.
   const mode = searchParams.get("mode");
   const code = mode === null || mode === "resetPassword" ? searchParams.get("oobCode") : null;
 
@@ -106,7 +106,6 @@ const ResetPasswordCard = () => {
   return (
     <div className="reset-password-card-container">
       Archive
-      <p className="reset-password-subtitle">Reset your password</p>
 
       {codeStatus === "checking" && <LoadingSpinner label="Checking your link..." />}
 
@@ -123,7 +122,8 @@ const ResetPasswordCard = () => {
         // noValidate for the same reason as the login and sign-up forms (the app's alerts instead of the browser's bubbles).
         <form className="reset-password-form-container" onSubmit={handleSubmit} noValidate>
           <p className="reset-password-message">
-            Choose a new password for <span className="reset-password-email">{email}</span>.
+            Choose a new password for:
+            <span className="reset-password-email">{email}</span>
           </p>
 
           <div className="reset-password-input-field-container">

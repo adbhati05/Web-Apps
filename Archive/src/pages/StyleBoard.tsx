@@ -143,9 +143,7 @@ const StyleBoard = () => {
       <TopBar />
       {/* style-board-archive-open tells the CSS which pane the tabs picked, same idea as the chat page's chat-thread-open class. */}
       <div className={`style-board-main-layout${activeTab === "archive" ? " style-board-archive-open" : ""}`}>
-        <div className="style-board-left-side-bar">
-          <LeftSideBar />
-        </div>
+        <LeftSideBar />
         <div className="style-board-container">
           {tabs}
           <FitBoard

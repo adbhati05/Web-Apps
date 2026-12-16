@@ -11,17 +11,18 @@ let env: RulesTestEnvironment;
 
 // Runs once per test file. The projectId has to match .firebaserc, and the demo- prefix is what tells the CLI this project doesn't exist online, so no login or real credentials are involved.
 export async function startEnv() {
+    // Using the CLI's emulator ports when supplied and keeping both connections on localhost.
     env = await initializeTestEnvironment({
         projectId: 'demo-archive',
         firestore: {
             rules: readFileSync(fileURLToPath(new URL('../../firebase/firestore.rules', import.meta.url)), 'utf8'),
             host: '127.0.0.1',
-            port: 8080,
+            port: Number(process.env.FIRESTORE_EMULATOR_HOST?.split(":").pop() ?? 8080),
         },
         storage: {
             rules: readFileSync(fileURLToPath(new URL('../../firebase/storage.rules', import.meta.url)), 'utf8'),
             host: '127.0.0.1',
-            port: 9199,
+            port: Number(process.env.FIREBASE_STORAGE_EMULATOR_HOST?.split(":").pop() ?? 9199),
         },
     });
 }
@@ -129,21 +130,11 @@ export function likeInBatch(db: Firestore, target: DocumentReference, likeRef: D
     return batch.commit();
 }
 
-// Mirrors postService.addComment: the comment doc and the post's commentCount (+1) in one batch, which the rules require.
-// Tests that break one field of the comment go through this too, so the counter isn't what rejects them.
+// New comments are paired with the private cooldown. The trigger owns the counter.
 export function commentInBatch(db: Firestore, postId: string, commentId: string, data: Record<string, unknown>) {
     const batch = writeBatch(db);
     const ref = doc(db, 'posts', postId, 'comments', commentId);
     batch.set(doc(db, 'users', String(data.uid), 'private', 'limits'), { lastCommentAt: now(), lastCommentAtPath: ref.path }, { merge: true });
     batch.set(ref, data);
-    batch.update(doc(db, 'posts', postId), { commentCount: increment(1) });
-    return batch.commit();
-}
-
-// Mirrors postService.deleteComment: the comment doc goes and commentCount drops by 1 in the same batch.
-export function deleteCommentInBatch(db: Firestore, postId: string, commentId: string) {
-    const batch = writeBatch(db);
-    batch.delete(doc(db, 'posts', postId, 'comments', commentId));
-    batch.update(doc(db, 'posts', postId), { commentCount: increment(-1) });
     return batch.commit();
 }

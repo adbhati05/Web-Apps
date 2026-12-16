@@ -34,7 +34,7 @@ service cloud.firestore {
     // This function checks a timestamp being written (createdAt, updatedAt, editedAt, lastRead): it has to be the server's own time for this request.
     // The services send serverTimestamp(), which Firestore fills in with request.time, so this is the only value that passes. The writer's device clock is never trusted.
     // Why it matters: lists are sorted by createdAt (the feed newest first, comments and messages oldest first, fits by board position). A client-chosen date could pin a post to the top of the feed,
-    // or slip a comment or message in ahead of older ones. Every write in one batch shares the same request.time, which is what lets a message and its chat preview carry the same createdAt.
+    // or slip a comment or message in ahead of older ones.
     // Update rules freeze createdAt (it has to equal the stored value), so it can't be swapped out later.
     function isNow(t) {
     	return t == request.time;
@@ -83,9 +83,21 @@ service cloud.firestore {
     	return request.resource.data.diff(resource.data).affectedKeys().hasAny([field]);
     }
     
-    // User docs are the public profile: any signed-in user can read them (profile pages, follower lists, chat headers all need other people's docs).
-    // That's only safe because the doc no longer stores email. Rules can't hide individual fields, so anything on this doc is visible to every signed-in user. Firebase Auth keeps the email instead.
+    // Only backend functions can queue email and update delivery status.
+    match /mail/{id} {
+      allow read, write: if false;
+    }
+
+    // Profiles are public to signed-in users. Email stays in Auth and tokens stay private.
     match /users/{userId} {
+      // One opt-in per browser, stored separately from public profile data.
+      match /private/tokens {
+        allow get: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() && request.auth.uid == userId
+            && request.resource.data.keys().hasOnly(['devices'])
+            && request.resource.data.devices is list
+            && request.resource.data.devices.size() <= 10;
+      }
 
       // Only the owner can read or change who can message them. The three choices match Privacy & safety in Settings.
       match /private/settings {
@@ -121,7 +133,7 @@ service cloud.firestore {
             && request.resource.data.uid == blockedUid && isNow(request.resource.data.createdAt);
       }
 
-    	// This function handles field-level validation for the fields a user can set on their own profile, shared by create and the profile-edit update case.
+      // Validate the editable fields on public profiles.
       // bio and profilePicURL are optional (sign-up doesn't set them), so get() with a fallback is used, since reading a missing field directly would throw and deny the request.
     	function profileFieldsValid(d) {
       	return d.displayName is string
@@ -146,21 +158,10 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list: if isSignedIn() && request.query.limit <= 20;
 
-      // Create: only for yourself, with a known field set, every counter starting at zero, and a username you actually own.
-      // getAfter() reads the usernames doc as it will be AFTER this batch commits, which is what ties this doc to the username claim sign-up writes in the same batch, so nobody can create a profile under a username they never claimed.
-      allow create: if isSignedIn()
-      							&& request.auth.uid == userId
-                    && request.resource.data.keys().hasOnly(['displayName', 'username', 'createdAt', 'bio', 'profilePicURL', 'followerCount', 'followingCount', 'postCount'])
-                    && profileFieldsValid(request.resource.data)
-                    && profilePicValid(request.resource.data)
-                    && request.resource.data.username is string
-                    && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid
-                    && isNow(request.resource.data.createdAt)
-                    && request.resource.data.followerCount == 0
-                    && request.resource.data.followingCount == 0
-                    && request.resource.data.postCount == 0;
+      // Only the signUp callable creates a profile and reserves its username.
+      allow create: if false;
 
-      // The three update cases below are additive, same as the post's update cases: an update goes through if ANY ONE passes, so each one pins down its own field set.
+      // The profile update cases below are additive: an update goes through if ANY ONE passes, so each one pins down its own field set.
       // Update case #1: the owner editing their profile. Only displayName, bio and profilePicURL can move, so username (which has its own claim doc), createdAt and the counters stay frozen.
       // The picture is only checked when it changes, so a profile with an older picture URL can still edit its bio.
       allow update: if isSignedIn()
@@ -185,7 +186,7 @@ service cloud.firestore {
                     );
 
       // Update case #3: following counter, moved by the owner when they follow/unfollow someone.
-      // Unlike case #2 this can't be bound to a follow doc: the rules only see this user doc's path, not WHO was just followed, so there's no fixed path to check (same caveat as the post's commentCount).
+      // Unlike case #2 this can't be bound to a follow doc: the rules only see this user doc's path, not WHO was just followed, so there's no fixed path to check.
       // The worst a user can do is misreport their OWN following count, and never below zero. The other direction is closed: the following subcollection's create/delete rules below require this counter to move in the same batch, so a follow can't happen without it.
       allow update: if isSignedIn()
       							&& request.auth.uid == userId
@@ -213,11 +214,8 @@ service cloud.firestore {
                     		|| request.resource.data.postCount == resource.data.get('postCount', 0) - 1)
                     && request.resource.data.postCount >= 0;
 
-      // Delete: owner only (authService.deleteUser), and only together with their username claim, so a deleted profile can't leave its name locked forever (claims can never be overwritten).
-      // Like deleting a post, this orphans the followers/following subcollections underneath.
-      allow delete: if isSignedIn()
-      							&& request.auth.uid == userId
-                    && !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username));
+      // Account deletion also removes private data and mirrored relationships.
+      allow delete: if false;
 
       // The two blocks below MUST stay nested inside this users block (same reason as likes/comments inside posts), which is also what puts userId in scope.
       // A follow is two mirrored docs plus two counters, all written in one batch by followService.toggleFollow:
@@ -368,17 +366,10 @@ service cloud.firestore {
       }
     }
     
-  	// Username get stays public since the sign-up form checks for username availabilty before the user is authenticated, unauthenticated reads only possible if public.
-    // Listing is off for everyone, so nobody can download every username with its owner's UID; the app only ever looks up one name at a time.
+    // Individual username lookups are public. Listing all claims is denied.
     // Username creation is only possible for yourself (uid must match), doc id must equal the stored username (request.resource.data.username), and no extra fields are published when the doc is created.
-    // The claim also has to be the name your profile uses after the batch (getAfter on your user doc). Sign-up and renames write both together, so this is what stops one account from claiming extra names.
-    // The name itself has to be 3-16 characters of a-z, 0-9, and underscores (the same rule as getUsernameError in src/utils/validation.ts, which used to be the only place it was checked; change both together).
-    // The pattern only allows lowercase letters, so it also covers the old "must be lowercase" check. The app lowercases names before saving, which is why the sign-up form can still accept capitals.
-    // This is the only rule that needs the check: creating a user doc (sign-up) and renaming (users update case #4) both require a claim doc for the name, so a bad name can't get onto a profile any other way.
-    // Username update is hardcoded false to ensure that when a user wants to update their name, the old username doc is deleted and replaced with a doc for the new username.
-    // Username deletion is only possible when the user is authenticated and the existing document's uid field matches the caller's uid (whoever is trying to delete their username).
-    // On top of that, a claim can only be given up while it's no longer in use: either the owner's user doc is being deleted in the same batch (account deletion) or it's being switched to a different username (a rename).
-    // Without this, a user could delete their claim while their profile still shows that username, and someone else could then claim the same name.
+    // signUp reserves the initial name. Client renames must replace the claim and
+    // update the matching profile in the same batch.
     match /usernames/{username} {
     	function ownerUserPath() {
       	return /databases/$(database)/documents/users/$(resource.data.uid);
@@ -472,7 +463,7 @@ service cloud.firestore {
         return getAfter(userPath).data.get('postCount', 0) == get(userPath).data.get('postCount', 0) + delta;
       }
 
-      // This function fetches the path of this post, used by the likes and comments blocks below to check that the post's counters move with them.
+      // This function identifies the parent for comment validation and like counter checks.
       function postPath() {
       	return /databases/$(database)/documents/posts/$(postId);
       }
@@ -491,7 +482,7 @@ service cloud.firestore {
                     && request.resource.data.commentCount == 0
                     && postCountMoved(1);
                     
-      // The three update cases below are additive, meaning an update goes through if ANY ONE of them passes. That's why each one locks down the exact set of fields it allows to change (via diff/affectedKeys or by re-asserting the frozen values), otherwise the loosest rule would quietly cancel out the stricter ones.
+      // The two update cases below are additive, meaning an update goes through if ANY ONE of them passes. That's why each one locks down the exact set of fields it allows to change (via diff/affectedKeys or by re-asserting the frozen values), otherwise the loosest rule would quietly cancel out the stricter ones.
       // Update case #1: post creator editing their own post's content. uid/username/createdAt are frozen (no reassigning posts, no backdating, no posing as someone else) and the counters cannot be tampered with in this case.
       // Pieces and the image are only checked when they change, so an older post can still have its caption edited. updatedAt, when it changes, has to be the server's time.
       allow update: if isSignedIn()
@@ -520,18 +511,7 @@ service cloud.firestore {
                       	&& exists(myLikePath())
                         && !existsAfter(myLikePath()))
                     );
-      
-      // Update case #3: comment counter, same behavior as with like counter above, count can never be negative. However, unlike likes, this can't be bound to the specific comment doc (id is client-generated, so no fixed path to check; which is what the myLikePath() function above does).
-      // The comments block below closes the other direction (a comment can't be added or deleted without this counter moving). What's left is that a determined user could nudge the count without commenting,
-      // which only a Cloud Function trigger maintaining the counter server-side would fully close.
-      allow update: if isSignedIn()
-      							&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount'])
-                    && (request.resource.data.commentCount == resource.data.commentCount + 1
-                    		|| request.resource.data.commentCount == resource.data.commentCount - 1)
-                  	&& request.resource.data.commentCount >= 0;
-                    
-    	// Delete: owner of post can only delete the post, with their postCount moving down by 1 in the same batch (postService.deletePost).
-      // Deleting a post does NOT delete its likes/comments subcollections (a client can't delete a whole subcollection), so those docs are orphaned until the cleanup Cloud Function on the to-do list exists.
+      // Triggers maintain commentCount and remove orphaned subcollections.
       allow delete: if isSignedIn() && request.auth.uid == resource.data.uid && postCountMoved(-1);
 
       // The two blocks below MUST stay nested inside this posts block, since the real paths are posts/{postId}/likes/{uid} and posts/{postId}/comments/{commentId}. Sitting outside, they'd match top-level /likes and /comments collections that don't exist, and every subcollection read/write would be denied.
@@ -554,7 +534,7 @@ service cloud.firestore {
                       && isNow(request.resource.data.createdAt)
                       && likeCountMoved(1);
         allow update: if false;
-        // Once the post is deleted there's no counter left to move, so its leftover like docs stay until the post cleanup Cloud Function on the to-do list exists.
+
         allow delete: if isSignedIn()
         							&& request.auth.uid == userId
                       && likeCountMoved(-1);
@@ -568,14 +548,9 @@ service cloud.firestore {
         	return /databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid);
         }
 
-        // This function checks that the post's commentCount moves by delta in the same batch, which also proves the post exists (get() on a missing doc denies the request).
-        function commentCountMoved(delta) {
-        	return getAfter(postPath()).data.commentCount == get(postPath()).data.commentCount + delta;
-        }
-
         // This function handles validation for the optional piece a comment can be about (see CommentPiece in src/types.ts). It's a copy of one of the post's pieces, so the post has to have a piece with this id and name, and the details setting has to match.
         // The details get the same 0-100 character check as a post's pieces, so a comment can't carry a non-string detail (which would crash the piece when expanded) or an oversized one.
-        // The get() on the post is the same doc commentCountMoved reads, so it doesn't cost an extra billed read.
+
         function commentPieceValid(d) {
         	return !('piece' in d)
           	|| (d.piece is map
@@ -588,7 +563,6 @@ service cloud.firestore {
 
       	allow read: if isSignedIn();
 
-        // Create: as yourself, with the post's commentCount moving up by 1 in the same batch (postService.addComment).
         // The post owner can block the commenter, and the commenter has to wait five seconds between comments across all posts.
         allow create: if isVerified()
                       && hasNotBlockedMe(get(postPath()).data.uid)
@@ -602,12 +576,12 @@ service cloud.firestore {
                       && request.resource.data.comment.size() <= 500
                       && isNow(request.resource.data.createdAt)
                       && request.resource.data.likeCount == 0
-                      && commentCountMoved(1)
+                      && existsAfter(postPath())
                       && commentPieceValid(request.resource.data);
 
         // The two update cases below are additive, same as the post's update cases: an update goes through if EITHER passes, so each one pins down its own field set.
         // Update case #1: the like counter, which behaves exactly like the post like counter above: it moves by 1 and only when the same batched write also creates/deletes the caller's own like doc.
-        // Because the like doc id is the liker's uid, this one CAN be bound to a fixed path (unlike the comment counter on the post doc), so the count can't drift.
+
       	allow update: if isSignedIn()
         							&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
                       && (
@@ -630,12 +604,9 @@ service cloud.firestore {
                       && request.resource.data.comment.size() <= 500
                       && isNow(request.resource.data.editedAt);
 
-        // Delete: by the author or the post's owner (moderation), with the post's commentCount moving down by 1 in the same batch (postService.deleteComment).
-        // Deleting a comment orphans its likes subcollection, same caveat as deleting a post.
         allow delete: if isSignedIn()
         							&& (request.auth.uid == resource.data.uid
-                      		|| request.auth.uid == get(postPath()).data.uid)
-                      && commentCountMoved(-1);
+                       || request.auth.uid == get(postPath()).data.uid);
 
         // Comment likes, identical in shape to the post likes block above (doc id = the liker's uid, which is what enforces one like per user and toggling your OWN like only).
         match /likes/{userId} {
@@ -680,24 +651,12 @@ service cloud.firestore {
                 && exists(/databases/$(database)/documents/users/$(recipient)/following/$(request.auth.uid))));
       }
 
-      // This function handles field-level validation for the latest-message preview of a NEW message, shared by create (the first message) and update case #1 (every message after).
-      // messageId is which message the preview is a copy of, which is what lets the edit/unsend rules below keep the two in sync.
-      // The ID must point to a single message in this chat created in the same batch as the preview.
-      function previewValid(p) {
-      	return p.keys().hasOnly(['messageId', 'senderId', 'text', 'createdAt'])
-        	&& p.messageId is string
-        	&& p.senderId == request.auth.uid
-          && p.text is string
-          && p.text.size() > 0
-          && p.text.size() <= 1000
-          && isNow(p.createdAt)
-          && p.messageId.matches('[^/]+')
-          && getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(p.messageId)).data.createdAt == request.time;
-      }
-
-      // This function fetches the path of the message the current preview is a copy of (used by update case #3).
-      function previewMessagePath() {
-      	return /databases/$(database)/documents/chats/$(chatId)/messages/$(resource.data.lastMessage.messageId);
+      // Tie the initial chat to a real message without allowing client previews.
+      function startsWithMessage(id) {
+        // Reading the pending message lets the rule verify its sender and server timestamp.
+        let message = getAfter(/databases/$(database)/documents/chats/$(chatId)/messages/$(id)).data;
+        return id is string && id.matches('[^/]+') && message.senderId == request.auth.uid
+            && isNow(message.createdAt);
       }
 
       // Get: only the two participants. List: the chat list query (participantIds array-contains my UID) only ever asks for chats you're in, which is what lets the rules allow it.
@@ -708,7 +667,7 @@ service cloud.firestore {
       // The id has to be those two UIDs joined. Sorting with < also rules out starting a chat with yourself, since a UID isn't less than itself.
       // lastRead can only hold the creator's own key (set to the server's time), so nobody can start a chat with the other person's read state already set (which would hide the unread dot and show "Seen" early).
       allow create: if isVerified()
-      							&& request.resource.data.keys().hasOnly(['participantIds', 'createdAt', 'updatedAt', 'lastMessage', 'lastRead'])
+                    && request.resource.data.keys().hasOnly(['participantIds', 'createdAt', 'firstMessageId', 'lastRead'])
                     && request.resource.data.participantIds is list
                     && request.resource.data.participantIds.size() == 2
                     && request.resource.data.participantIds[0] < request.resource.data.participantIds[1]
@@ -718,69 +677,27 @@ service cloud.firestore {
                     && exists(/databases/$(database)/documents/users/$(request.resource.data.participantIds[0]))
                     && exists(/databases/$(database)/documents/users/$(request.resource.data.participantIds[1]))
                     && isNow(request.resource.data.createdAt)
-                    && isNow(request.resource.data.updatedAt)
-                    && previewValid(request.resource.data.lastMessage)
+                    && startsWithMessage(request.resource.data.firstMessageId)
                     && request.resource.data.lastRead is map
                     && request.resource.data.lastRead.keys().hasOnly([request.auth.uid])
                     && request.resource.data.lastRead.get(request.auth.uid, request.time) == request.time;
 
-      // The three update cases below are additive, same as the post's update cases: an update goes through if ANY ONE passes, so each one pins down its own field set.
-      // Update case #1: a participant sending a message moves the latest-message preview and updatedAt, which has to match the preview's timestamp so the chat list stays in order.
-      // A preview alone would bypass the message cooldown, so previewValid also checks the new message.
-      allow update: if isVerified()
-                    && acceptsMessages(resource.data.participantIds)
-      							&& isParticipant()
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])
-                    && previewValid(request.resource.data.lastMessage)
-                    && request.resource.data.updatedAt == request.resource.data.lastMessage.createdAt;
-
-      // Update case #2: a participant marking the chat as read (chatService.markRead). Only lastRead can move, and inside it only the caller's own key, so nobody can mark a chat read (or unread) on someone else's behalf.
+      // Only the message triggers write lastMessage and updatedAt.
       allow update: if isSignedIn()
       							&& isParticipant()
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRead'])
                     && request.resource.data.lastRead.diff(resource.data.lastRead).affectedKeys().hasOnly([request.auth.uid])
                     && isNow(request.resource.data.lastRead[request.auth.uid]);
 
-      // Update case #3: the sender of the latest message keeping the preview in sync when they edit or unsend that message (chatService.editMessage / unsendMessage). Only lastMessage can move, it has to stay a preview of the same message, and updatedAt stays put so editing doesn't bump the chat to the top of the list.
-      // Edit: the preview's text and editedAt have to match the message doc as it will be AFTER the batch. Unsend: the message doc has to be gone after the batch, and the preview is emptied and marked unsent so the list never shows unsent text.
-      // The unsend check comes first, since getAfter() on a deleted message has nothing to read.
-      allow update: if isSignedIn()
-      							&& isParticipant()
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage'])
-                    && resource.data.lastMessage.senderId == request.auth.uid
-                    && request.resource.data.lastMessage.messageId == resource.data.lastMessage.messageId
-                    && request.resource.data.lastMessage.senderId == resource.data.lastMessage.senderId
-                    && request.resource.data.lastMessage.createdAt == resource.data.lastMessage.createdAt
-                    && (
-                    	(request.resource.data.lastMessage.keys().hasOnly(['messageId', 'senderId', 'text', 'createdAt', 'unsent'])
-                      	&& request.resource.data.lastMessage.text == ''
-                        && request.resource.data.lastMessage.unsent == true
-                        && !existsAfter(previewMessagePath()))
-                      ||
-                      (request.resource.data.lastMessage.keys().hasOnly(['messageId', 'senderId', 'text', 'createdAt', 'editedAt'])
-                      	&& existsAfter(previewMessagePath())
-                        && request.resource.data.lastMessage.text == getAfter(previewMessagePath()).data.text
-                        && request.resource.data.lastMessage.editedAt == getAfter(previewMessagePath()).data.editedAt)
-                    );
-
-      // Delete: off for now. Deleting a chat would orphan its messages subcollection (same as posts), and "delete for me" vs "delete for both" still needs deciding.
       allow delete: if false;
 
       // MUST stay nested inside the chats block (same reason as likes/comments inside posts), which is also what puts chatId in scope.
       // One doc per message. Messages can be sent, edited by their sender for 15 minutes, and unsent (deleted) by their sender at any time.
       match /messages/{messageId} {
-      	// This function fetches the path of the parent chat doc, which every write below checks with getAfter() to keep the chat's preview in sync.
       	function chatPath() {
         	return /databases/$(database)/documents/chats/$(chatId);
         }
 
-        // This function checks whether this message is the one the chat's preview is a copy of, AFTER the batch. get() with a fallback covers a preview that has no messageId.
-        function isPreviewedAfter() {
-        	return getAfter(chatPath()).data.lastMessage.get('messageId', '') == messageId;
-        }
-
-        // This function handles validation for an optional reply. A reply only stores which message it's replying to and who sent that one, never a copy of its text, so editing or unsending the original can't leave a stale or unsent quote behind.
-        // get() on the original is what proves it exists in this same chat (a missing doc fails the request), and its senderId has to match.
         function replyValid(d) {
         	return !('replyTo' in d)
           	|| (d.replyTo is map
@@ -794,7 +711,6 @@ service cloud.firestore {
 
         // Create: as yourself only, with a known field set, 1-1000 characters of text, and an optional valid reply.
         // createdAt has to be the server's time (isNow), so a fake timestamp can't stretch the edit window below or slip the message in among older ones.
-        // getAfter() reads the chat doc as it will be AFTER the batch commits, which ties the message to its preview: the chat has to exist (or be created in the same batch) with this exact message as its lastMessage.
         // Every send checks the recipient's current preferences and the sender's one-second wait across all chats.
         allow create: if isVerified()
                       && acceptsMessages(getAfter(chatPath()).data.participantIds)
@@ -806,14 +722,7 @@ service cloud.firestore {
                       && request.resource.data.text.size() > 0
                       && request.resource.data.text.size() <= 1000
                       && isNow(request.resource.data.createdAt)
-                      && replyValid(request.resource.data)
-                      && isPreviewedAfter()
-                      && getAfter(chatPath()).data.lastMessage.senderId == request.resource.data.senderId
-                      && getAfter(chatPath()).data.lastMessage.text == request.resource.data.text
-                      && getAfter(chatPath()).data.lastMessage.createdAt == request.resource.data.createdAt;
-
-        // Update (edit): the sender only, within 15 minutes of sending, and only text + editedAt can move (so an edit can't change who sent it, when, or what it replies to).
-        // If this is the chat's latest message, the preview has to carry the same new text and editedAt after the batch (update case #3 on the chat), so the chat list never shows the old text.
+                      && replyValid(request.resource.data);
         allow update: if isSignedIn()
         							&& request.auth.uid == resource.data.senderId
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
@@ -821,16 +730,8 @@ service cloud.firestore {
                       && request.resource.data.text.size() > 0
                       && request.resource.data.text.size() <= 1000
                       && isNow(request.resource.data.editedAt)
-                      && request.time < resource.data.createdAt + duration.value(15, 'm')
-                      && (!isPreviewedAfter()
-                      		|| (getAfter(chatPath()).data.lastMessage.text == request.resource.data.text
-                          		&& getAfter(chatPath()).data.lastMessage.get('editedAt', '') == request.resource.data.editedAt));
-
-        // Delete (unsend): the sender only, at any time. If this is the chat's latest message, the preview has to be marked unsent in the same batch (update case #3 on the chat), so its text disappears from the chat list too.
-        // Replies to an unsent message are left as they are: they only point at it by id, so they just show it as unsent.
-        allow delete: if isSignedIn()
-        							&& request.auth.uid == resource.data.senderId
-                      && (!isPreviewedAfter() || getAfter(chatPath()).data.lastMessage.get('unsent', false) == true);
+                      && request.time < resource.data.createdAt + duration.value(15, 'm');
+        allow delete: if isSignedIn() && request.auth.uid == resource.data.senderId;
       }
     }
   }

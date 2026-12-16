@@ -101,7 +101,7 @@ const PrivacySettings = ({ uid }: { uid: string }) => {
 
     return (
         <div className='account-info-container'>
-            <h2 className='account-info-title'>Privacy &amp; safety</h2>
+            <h2 className='account-info-title'>Privacy &amp; Safety</h2>
 
             <div className='account-info-section' role="radiogroup" aria-labelledby="message-audience">
                 <h3 className='account-info-section-title' id="message-audience">Who can message you?</h3>

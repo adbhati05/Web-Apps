@@ -41,9 +41,7 @@ const Post = () => {
     <div>
       <TopBar />
       <div className="post-main-layout">
-        <div className="post-left-side-bar">
-          <LeftSideBar />
-        </div>
+        <LeftSideBar />
         <div className="post-container">
           {!emailVerified ? (
             <p>Verify your email to post. <Link className="message-link" to="/settings/account-info">Account info</Link></p>

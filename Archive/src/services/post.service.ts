@@ -1,11 +1,10 @@
 import { commitWithLimit } from './limits.service';
 // This will include all Firebase functionality necessary for post operations.
-import { collection, doc, getDoc, getDocs, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, deleteDoc, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
 import type { QueryDocumentSnapshot, QueryConstraint, DocumentData } from 'firebase/firestore';
 import { db } from '../firebase';
 import { storageService } from './storage.service';
 import type { Post, Comment, CommentPiece, UserInfo, PostPiece } from '../types';
-import { logError } from '../utils/logger';
 import { docData } from '../utils/timestamps';
 
 // Limits the number of posts fetched in one go for pagination. Should be kept at 30 or fewer, choosing 10 for now.
@@ -144,7 +143,7 @@ export const postService = {
 
     async deletePost(post: Post): Promise<void> {
         // Delete document from Firestore, with the owner's postCount going down in the same batch (the rules require the pairing, same as createPost).
-        // Note: this orphans the likes/comments subcollection docs (a client can't delete a wholesubcollection). They become unreachable garbage; proper cleanup needs a Cloud Function (see to-do.txt).
+        // onPostDeleted removes the image and remaining subcollections.
         const batch = writeBatch(db);
         batch.delete(doc(db, "posts", post.id));
         batch.update(doc(db, "users", post.uid), { postCount: increment(-1) });
@@ -152,13 +151,6 @@ export const postService = {
 
         // Tell the pages showing the post (the feed, the profile grid) to drop it.
         notifyPostChange({ type: 'deleted', postId: post.id });
-
-        // Delete image from Storage
-        try {
-            await storageService.deleteImage(post.imageURL);
-        } catch (error) {
-            logError("Failed to delete post image, post already deleted:", error, { postId: post.id });
-        }
     },
 
     // Listens for posts being edited or deleted in this browser tab, and returns the function that stops listening (run it in useEffect cleanup, same as chat.service's subscriptions).
@@ -236,10 +228,9 @@ export const postService = {
         };
     },
 
-    // Adds a comment doc to the post's comments subcollection and bumps the denormalized counter in the same atomic batch (the rules require both together). Returns the new comment so the UI can append it without refetching.
+    // The trigger updates the stored count while the UI appends the new comment immediately.
     // piece is set when the comment is about one specific piece of the post (see CommentPiece in types.ts). The rules check it against the post's real piece.
     async addComment(postId: string, comment: string, userInfo: UserInfo, piece?: CommentPiece): Promise<Comment> {
-        const postRef = doc(db, "posts", postId);
         const commentRef = doc(collection(db, "posts", postId, "comments")); // Auto-generated ID.
 
         const newComment: Comment = {
@@ -252,9 +243,9 @@ export const postService = {
             ...(piece && { piece })
         };
 
+        // Saving the comment and cooldown together. The trigger recounts comments after the write.
         const batch = writeBatch(db);
         batch.set(commentRef, { ...newComment, createdAt: serverTimestamp() });
-        batch.update(postRef, { commentCount: increment(1) });
         await commitWithLimit(batch, userInfo.uid, 'lastCommentAt', commentRef.path);
 
         return newComment;
@@ -305,15 +296,8 @@ export const postService = {
         return new Date().toISOString(); // Local stand-in for the server's time; the UI only uses it to show "edited".
     },
 
-    // Deletes a comment doc and decrements the counter atomically (the rules require both together). The security rules allow this for the comment's author and for the post's owner (moderation).
-    // Note: this orphans the comment's likes subcollection docs, same caveat (and same Cloud Function fix) as deletePost above.
+    // onCommentDeleted removes nested likes and recounts the remaining comments.
     async deleteComment(postId: string, commentId: string): Promise<void> {
-        const postRef = doc(db, "posts", postId);
-        const commentRef = doc(db, "posts", postId, "comments", commentId);
-
-        const batch = writeBatch(db);
-        batch.delete(commentRef);
-        batch.update(postRef, { commentCount: increment(-1) });
-        await batch.commit();
+        await deleteDoc(doc(db, "posts", postId, "comments", commentId));
     }
 };

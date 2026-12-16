@@ -51,13 +51,10 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
     const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
     const [status, setStatus] = useState<AuthContextState>('loading'); // Initializing with 'loading' state since upon render, Firebase hasn't yet reported whether anyone is signed in.
 
-    // This ref is used to track whether the user is is in the process of signing up or not.
-    const signingUp = useRef(false);
-
-    // Same idea as signingUp, for account deletion: the user doc is deleted before the Auth account, so for a moment the user is signed in with no doc. That's expected, not a missing profile.
+    // Deleting the profile precedes signing out, so briefly ignore that missing document.
     const deletingAccount = useRef(false);
 
-    // Set when the listener skips a missing doc because of one of the two flags above. If the operation then fails partway, the profile really is gone, so the catch blocks use this to report 'noProfile'.
+    // If deletion fails after the profile disappears, show the missing profile state.
     const skippedMissingDoc = useRef(false);
 
     // useEffect hook to set up authentication state listener leveraging onAuthStateChanged from Firebase. Depending on the current user state reported by Firebase, status will be updated accordingly
@@ -87,8 +84,7 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
             // Subscribing to the signed-in user's doc to get their profile info.
             unsubscribeUserDoc = profileService.subscribeToUserInfo(currentUser.uid, 
                 (info) => {
-                    // Exiting if their doc doesn't exist and the user is in the process of signing up or deleting their account (the missing doc is expected then).
-                    if (!info && (signingUp.current || deletingAccount.current)) {
+                    if (!info && deletingAccount.current) {
                         skippedMissingDoc.current = true;
                         return;
                     }
@@ -134,35 +130,22 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
         return () => window.removeEventListener('focus', refreshVerification);
     }, [user]);
 
-    // Leveraging authService to set up signUp function. Will do the same for signIn and signOut functions.
-    // For now keep these functions simple, but later on if errors need to be handled, try-catch blocks can be added.
+    // Signing in after profile creation lets the verification request use the new account's UID.
     const signUp = async (
         email: string,
         password: string,
         displayName: string,
         username: string
     ) => {
-        // Setting signingUp ref to true since when this function is invoked, the user is signing up.
-        signingUp.current = true;
+        await authService.signUp(email, password, displayName, username);
 
-        // Wrapping the signUp function in a try-catch block to handle any unexpected errors that may occur.
-        // Here, the status is set to 'noProfile' if the user doc cannot be constructed after sign-up (error occurred).
+        // The account exists even if the verification email cannot be queued.
         try {
-            await authService.signUp(email, password, displayName, username);
-
-            // The account already exists, so a delivery failure shouldn't send the user back through sign-up.
-            try {
-                await authService.resendVerification();
-                showAlert('info', "Check your inbox to verify your email.");
-            } catch (error) {
-                logError("Couldn't send verification email", error);
-                showAlert('warning', "Couldn't send your verification email.", accountLink);
-            }
+            await authService.resendVerification();
+            showAlert('info', "Check your inbox to verify your email.");
         } catch (error) {
-            if (auth.currentUser) setStatus('noProfile');
-            throw error;
-        } finally {
-            signingUp.current = false;
+            logError("Couldn't send verification email", error);
+            showAlert('warning', "Couldn't send your verification email.", accountLink);
         }
     };
 

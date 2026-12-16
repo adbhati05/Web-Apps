@@ -13,7 +13,7 @@ describe('users/{uid}', () => {
     const validUser = (username: string, extra: Record<string, unknown> = {}) => ({ displayName: username, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0, ...extra });
     const claim = (uid: string, username: string) => ({ uid, username, createdAt: now() });
 
-    // Mirrors signUp: the username claim and the user doc go in one batch, which is what lets the create rule check the claim with getAfter().
+    // The previous client sign-up batch must now be rejected.
     const signUpBatch = (uid: string, username: string, userData: Record<string, unknown> = validUser(username)) => {
         const db = as(uid);
         const batch = writeBatch(db);
@@ -46,8 +46,8 @@ describe('users/{uid}', () => {
     });
 
     describe('create', () => {
-        it('the sign-up batch (username claim + user doc) succeeds', () =>
-            assertSucceeds(signUpBatch('alice', 'alice')));
+        it('clients cannot bypass the signUp callable', () =>
+            assertFails(signUpBatch('alice', 'alice')));
 
         it('cannot create a doc for another uid', () => {
             const db = as('bob');
@@ -237,14 +237,13 @@ describe('users/{uid}', () => {
             await assertFails(deleteDoc(doc(as('alice'), 'users/alice')));
         });
 
-        // Mirrors authService.deleteUser, which deleteAccount calls before removing the Auth account.
-        it('the account deletion batch (user doc + username claim) succeeds', async () => {
+        it('clients cannot bypass account cleanup', async () => {
             await seed(db => setDoc(doc(db, 'usernames/alice'), claim('alice', 'alice')));
             const db = as('alice');
             const batch = writeBatch(db);
             batch.delete(doc(db, 'users', 'alice'));
             batch.delete(doc(db, 'usernames', 'alice'));
-            await assertSucceeds(batch.commit());
+            await assertFails(batch.commit());
         });
 
         it('another user cannot delete it', () =>
@@ -255,17 +254,25 @@ describe('users/{uid}', () => {
 describe('usernames/{username}', () => {
     const claim = (uid: string, username: string, extra: Record<string, unknown> = {}) => ({ uid, username, createdAt: now(), ...extra });
 
-    // A claim only counts if the claimer's profile uses that name after the batch, so every claim here goes in with a matching user doc, the way signUp writes them.
-    // claimData lets a test break one field of the claim while the user doc stays valid.
-    const claimBatch = (uid: string, username: string, claimData: Record<string, unknown> = claim(uid, username)) => {
+    // Exercise username validation through a rename of an existing profile.
+    const claimBatch = async (uid: string, username: string, claimData: Record<string, unknown> = claim(uid, username)) => {
         const db = as(uid);
         const batch = writeBatch(db);
+
+        // Seeding the starting profile and claim with Admin access, as the sign-up callable does.
+        await seed(async admin => {
+            await setDoc(doc(admin, 'users', uid), { displayName: uid, username: 'oldname', createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
+            await setDoc(doc(admin, 'usernames/oldname'), claim(uid, 'oldname'));
+        });
+
+        // Running the three rename writes as the owner so the client rules apply.
+        batch.delete(doc(db, 'usernames/oldname'));
         batch.set(doc(db, 'usernames', username), claimData);
-        batch.set(doc(db, 'users', uid), { displayName: uid, username, createdAt: now(), followerCount: 0, followingCount: 0, postCount: 0 });
+        batch.update(doc(db, 'users', uid), { username });
         return batch.commit();
     };
 
-    it('anyone, even signed out, can get one (the sign-up form checks availability before login)', async () => {
+    it('anyone can look up a single claim, even when signed out', async () => {
         await seed(db => setDoc(doc(db, 'usernames/alice'), claim('alice', 'alice')));
         await assertSucceeds(getDoc(doc(anon(), 'usernames/alice')));
     });

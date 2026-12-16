@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll, vi } from "vitest";
 import { onPostDeleted } from "../src/posts";
 import { getStorage } from "firebase-admin/storage";
 import type { DocumentReference } from "firebase-admin/firestore";
-import { db, bucket, getImageURL, uploadTestImage, stopEnv } from "./helpers";
+import { db, bucket, getImageURL, uploadTestImage, stopEnv, waitOptions } from "./helpers";
 
 // Using testPosts for direct calls so the emulator doesn't trigger a second deletion.
 const createPostRefs = (collection: "posts" | "testPosts") => {
@@ -345,4 +345,38 @@ describe("onPostDeleted", () => {
             ]);
         }
     }, 20000);
+});
+
+describe("comment triggers", () => {
+    it("recounts comments and removes nested likes after deletion", async () => {
+        // Using the posts collection so the Functions emulator runs both comment triggers.
+        const { postRef, commentRef, commentLikeRef } = createPostRefs("posts");
+        const other = postRef.collection("comments").doc();
+
+        try {
+            // Creating two comments and liking only the one we'll delete.
+            await postRef.set({ commentCount: 0 });
+            await commentRef.set({ uid: "one" });
+            await other.set({ uid: "two" });
+            await commentLikeRef.set({ uid: "three" });
+
+            // Waiting for both comments to appear in the stored count.
+            await vi.waitFor(async () => {
+                expect((await postRef.get()).get("commentCount")).toBe(2);
+            }, waitOptions);
+
+            // Deleting only the comment leaves its like for onCommentDeleted to remove.
+            await commentRef.delete();
+
+            // Checking the updated count, nested like and surviving comment together.
+            await vi.waitFor(async () => {
+                expect((await postRef.get()).get("commentCount")).toBe(1);
+                expect((await commentLikeRef.get()).exists).toBe(false);
+                expect((await other.get()).exists).toBe(true);
+            }, waitOptions);
+        } finally {
+            // Removing the remaining post and its second comment.
+            await db.recursiveDelete(postRef);
+        }
+    }, 60000);
 });

@@ -1,22 +1,13 @@
 /* These are the rule sets for the page that will be used for the user to access their style board. */
 /* The layout matches the Home and Chat pages (1/5 nav, 3/5 middle, 1/5 right side bar): the planned fits in the middle and the Archive in the right side bar. */
 .style-board-main-layout {
+    position: relative;
     width: 80vw;
     height: 85vh;
     display: flex;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
-}
-
-.style-board-left-side-bar {
-    flex: 1;
-    height: 100%;
-    overflow-y: auto;
-    background-color: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-top-left-radius: 10px;
-    border-bottom-left-radius: 10px;
 }
 
 .style-board-container {
@@ -105,15 +96,6 @@
         border: none;
         border-radius: 0;
         box-shadow: none;
-    }
-
-    .style-board-left-side-bar {
-        flex: none;
-        height: auto;
-        background-color: transparent;
-        border: none;
-        overflow: visible; /* Lets the floating buttons' hover scale and shadows render outside the strip. */
-        margin-bottom: var(--space-md);
     }
 
     .style-board-container,

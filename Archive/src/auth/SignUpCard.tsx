@@ -3,7 +3,6 @@ import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUserAuth } from "./UserAuthContext";
-import { authService } from "../services/auth.service";
 import { useAlert } from "../alerts/AlertContext";
 import { getUsernameError, getEmailError, getPasswordError } from "../utils/validation";
 import { USERNAME_MIN, USERNAME_MAX } from "../utils/limits";
@@ -58,40 +57,29 @@ const SignUpCard = () => {
 
     setSubmitting(true);
     try {
-      // Checking if username is available via checkUsernameExists from authService. Done last, since it's the only check that needs a database read.
-      // It sits inside the try so a failed read (being offline, for instance) shows the error alert below instead of the button silently doing nothing.
-      const isUsernameTaken = await authService.checkUsernameExists(
-        userSignUpInfo.username
-      );
-      if (isUsernameTaken) {
-        showAlert("error", "Username is already taken.");
-        setSubmitting(false);
-        return;
-      }
-
-      // Since both displayName and username depend on the input from the user for the Username field in the sign-up card, userSignUpInfo.username is passed as both displayName and username to signUp.
+      // The callable reserves the username before creating the account.
+      // Using the entered username as the initial display name until the user edits it.
       await signUp(
         userSignUpInfo.email,
         userSignUpInfo.password,
         userSignUpInfo.username,
         userSignUpInfo.username
       );
+
       navigate("/");
       showAlert("success", `Welcome to Archive, ${userSignUpInfo.username}!`);
     } catch (caught) {
       logError("An error occurred while signing up: ", caught);
 
-      // Firebase Auth errors carry a code like "auth/email-already-in-use", and authService.signUp throws a plain Error with a message for a taken username.
-      const error = caught as { code?: string, message?: string };
+      const error = caught as { code?: string, details?: string };
 
-      // Showing error alerts for the common sign-up failures. Before, these only went to the console, so the button just appeared to do nothing.
-      if (error.code === "auth/email-already-in-use") {
+      // Both conflicts use the same callable error code. Only an email conflict includes the email marker.
+      if (error.code === "functions/already-exists" && error.details === "email") {
         showAlert("error", "An account with that email already exists.");
       } else if (error.code === "auth/invalid-email") {
         showAlert("error", "Please enter a valid email address.");
-      } else if (error.message === "That username is already taken.") {
-        // authService.signUp re-checks the username right before creating the account, in case someone took it in the meantime.
-        showAlert("error", error.message);
+      } else if (error.code === "functions/already-exists") {
+        showAlert("error", "That username is already taken.");
       } else {
         showAlert("error", "Couldn't create your account. Please try again.");
       }

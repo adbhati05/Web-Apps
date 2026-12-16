@@ -1,6 +1,6 @@
 // This will include all Firebase functionality for the style board's archive: the pieces a user has favorited from posts or added themselves (users/{uid}/archive).
 // The archive is private (only its owner can read or write it, see the archive rules), and like chats it uses an onSnapshot listener, so the archive side bar updates on its own when a piece is added or removed.
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, onSnapshot, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { copyPiece } from '../utils/pieces';
 import { docData } from '../utils/timestamps';
@@ -62,13 +62,5 @@ export const archiveService = {
     // Removes a piece from the user's archive. Fits that already use it keep their own copy, so they don't change.
     async removePiece(myUid: string, pieceId: string): Promise<void> {
         await deleteDoc(doc(db, "users", myUid, "archive", pieceId));
-    },
-
-    // Deletes the user's whole archive, used by authService.deleteAccount so a deleted account doesn't leave its style board behind.
-    async deleteAll(myUid: string): Promise<void> {
-        const snapshot = await getDocs(collection(db, "users", myUid, "archive"));
-        const batch = writeBatch(db);
-        snapshot.docs.forEach(pieceDoc => batch.delete(pieceDoc.ref));
-        await batch.commit();
     }
 };

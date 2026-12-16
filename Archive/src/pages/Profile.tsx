@@ -203,9 +203,7 @@ const Profile = () => {
     <div>
       <TopBar />
       <div className="profile-main-layout">
-        <div className="profile-left-side-bar">
-          <LeftSideBar />
-        </div>
+        <LeftSideBar />
         <div className="profile-container">
           {loading ? (
             <LoadingSpinner label="Loading profile..." />

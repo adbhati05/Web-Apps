@@ -2,6 +2,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-ch
 import { logError } from "./utils/logger";
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore"; // This will allow me to use a Firebase database.
+import { getFunctions } from "firebase/functions";
 import { getAuth } from "firebase/auth"; // This will allow me to set up user-auth for the site (including hashing).
 import { getStorage } from "firebase/storage"; // This will allow me to have storage for whenever a user makes a post, etc).
 
@@ -32,8 +33,9 @@ if (siteKey) {
     logError("App Check is disabled.", "Missing VITE_RECAPTCHA_SITE_KEY");
 }
 
-// Exporting the Firestore database, auth service, and storage service so that I can achieve CRUD operations, user authentication, and file storage.
+// Sharing the same Firebase app across Auth, callable Functions, Firestore and Storage.
 export const db = getFirestore(app);
+export const functions = getFunctions(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 

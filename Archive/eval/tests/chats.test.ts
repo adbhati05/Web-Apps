@@ -16,28 +16,32 @@ type Msg = { senderId: string, text: string, createdAt: unknown, replyTo?: { mes
 const message = (senderId: string, text = 'nice fit', extra: Partial<Msg> = {}): Msg => ({ senderId, text, createdAt: now(), ...extra });
 const previewOf = (messageId: string, msg: Msg) => ({ messageId, senderId: msg.senderId, text: msg.text, createdAt: msg.createdAt });
 
-// Mirrors chatService.sendMessage for a brand-new chat: the chat doc (with this message as its preview) and the message doc in one batch.
+// Mirrors chatService.sendMessage for a brand-new chat: the chat doc (with the first message ID) and the message doc in one batch.
 // Anything in `chat` overrides the chat doc's fields, so a test can break one at a time.
 function firstMessageBatch(db: Firestore, chatId: string, sender: string, participants: string[], chat: Record<string, unknown> = {}, msg = message(sender)) {
     const batch = writeBatch(db);
     batch.set(doc(db, 'chats', chatId), {
         participantIds: participants,
         createdAt: msg.createdAt,
-        updatedAt: msg.createdAt,
-        lastMessage: previewOf('m1', msg),
+        firstMessageId: 'm1',
         lastRead: { [sender]: msg.createdAt },
         ...chat,
     });
+
+    // Writing the first message and sender's cooldown alongside the new chat.
     const ref = doc(db, 'chats', chatId, 'messages', 'm1');
     batch.set(doc(db, 'users', msg.senderId, 'private', 'limits'), { lastMessageAt: now(), lastMessageAtPath: ref.path }, { merge: true });
     batch.set(ref, msg);
     return batch.commit();
 }
 
-// Mirrors chatService.sendMessage for an existing chat: the preview update and the message doc in one batch.
-function nextMessageBatch(db: Firestore, chatId: string, messageId: string, msg: Msg, preview: DocumentData = { lastMessage: previewOf(messageId, msg), updatedAt: msg.createdAt }) {
+// Mirrors chatService.sendMessage for an existing chat: the cooldown and the message doc in one batch.
+function nextMessageBatch(db: Firestore, chatId: string, messageId: string, msg: Msg, preview?: DocumentData) {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'chats', chatId), preview);
+
+    // Only denial tests supply a client-written preview.
+    if (preview) batch.update(doc(db, 'chats', chatId), preview);
+
     const ref = doc(db, 'chats', chatId, 'messages', messageId);
     batch.set(doc(db, 'users', msg.senderId, 'private', 'limits'), { lastMessageAt: now(), lastMessageAtPath: ref.path }, { merge: true });
     batch.set(ref, msg);
@@ -62,6 +66,12 @@ beforeEach(() => seed(async db => {
 describe('starting a chat (first message)', () => {
     it('the first message batch (chat doc + message) succeeds', () =>
         assertSucceeds(firstMessageBatch(as('alice'), 'alice_bob', 'alice', ['alice', 'bob'])));
+
+    it('rejects a first message ID that is missing from the batch', () =>
+        assertFails(firstMessageBatch(as('alice'), 'alice_bob', 'alice', ['alice', 'bob'], { firstMessageId: 'other' })));
+
+    it('clients cannot seed a preview with the first message', () =>
+        assertFails(firstMessageBatch(as('alice'), 'alice_bob', 'alice', ['alice', 'bob'], { lastMessage: previewOf('m1', message('alice')) })));
 
     it('cannot start a chat between two other people', () =>
         assertFails(firstMessageBatch(as('carol'), 'alice_bob', 'carol', ['alice', 'bob'], {}, message('carol'))));
@@ -101,8 +111,15 @@ describe('starting a chat (first message)', () => {
 describe('sending messages', () => {
     beforeEach(() => seedChat());
 
-    it('a participant can send a message (preview + message batch)', () =>
+    it('a participant can send a message (message + cooldown batch)', () =>
         assertSucceeds(nextMessageBatch(as('bob'), 'alice_bob', 'm3', message('bob'))));
+
+    it('rejects client previews even when the entire message matches', () => {
+        const msg = message('bob');
+
+        // Even an exact copy must be rejected because the trigger owns both preview fields.
+        return assertFails(nextMessageBatch(as('bob'), 'alice_bob', 'm3', msg, { lastMessage: previewOf('m3', msg), updatedAt: msg.createdAt }));
+    });
 
     it('a non-participant cannot send a message', () =>
         assertFails(nextMessageBatch(as('carol'), 'alice_bob', 'm3', message('carol'))));
@@ -110,7 +127,7 @@ describe('sending messages', () => {
     it('cannot send a message as someone else', () =>
         assertFails(nextMessageBatch(as('bob'), 'alice_bob', 'm3', message('alice'))));
 
-    it('a message cannot be sent without its preview moving with it', () =>
+    it('a send requires the cooldown write', () =>
         assertFails(setDoc(doc(as('bob'), 'chats/alice_bob/messages/m3'), message('bob'))));
 
     it('the preview has to copy the message\'s text', () => {
@@ -169,12 +186,13 @@ describe('replies', () => {
 });
 
 describe('editing messages', () => {
-    // Mirrors chatService.editMessage. m2 is the latest message, so the preview moves with it.
-    const editLatest = (db: Firestore, text: string, previewText = text) => {
+    const editLatest = (db: Firestore, text: string, previewText?: string) => {
         const editedAt = now();
         const batch = writeBatch(db);
         batch.update(doc(db, 'chats/alice_bob/messages/m2'), { text, editedAt });
-        batch.update(doc(db, 'chats/alice_bob'), { 'lastMessage.text': previewText, 'lastMessage.editedAt': editedAt });
+
+        // Supplying preview text simulates the old client updating the chat during an edit.
+        if (previewText) batch.update(doc(db, 'chats/alice_bob'), { 'lastMessage.text': previewText, 'lastMessage.editedAt': editedAt });
         return batch.commit();
     };
 
@@ -183,11 +201,10 @@ describe('editing messages', () => {
         const db = as('alice');
         const batch = writeBatch(db);
         batch.update(doc(db, 'chats/alice_bob/messages/m2'), { text: 'hi (edited)', editedAt: minutesAgo(-60) });
-        batch.update(doc(db, 'chats/alice_bob'), { 'lastMessage.text': 'hi (edited)', 'lastMessage.editedAt': minutesAgo(-60) });
         await assertFails(batch.commit());
     });
 
-    it('the sender can edit their latest message within 15 minutes (message + preview batch)', async () => {
+    it('the sender can edit their latest message within 15 minutes', async () => {
         await seedChat(5);
         await assertSucceeds(editLatest(as('alice'), 'hi! (edited)'));
     });
@@ -197,12 +214,7 @@ describe('editing messages', () => {
         await assertFails(editLatest(as('alice'), 'too late'));
     });
 
-    it('cannot edit the latest message without updating the preview', async () => {
-        await seedChat(5);
-        await assertFails(updateDoc(doc(as('alice'), 'chats/alice_bob/messages/m2'), { text: 'sneaky', editedAt: now() }));
-    });
-
-    it('the preview has to get the same new text', async () => {
+    it('clients cannot edit previews while editing a message', async () => {
         await seedChat(5);
         await assertFails(editLatest(as('alice'), 'real text', 'different preview'));
     });
@@ -218,7 +230,6 @@ describe('editing messages', () => {
         const editedAt = now();
         const batch = writeBatch(db);
         batch.update(doc(db, 'chats/alice_bob/messages/m2'), { text: 'hi', editedAt, createdAt: now() });
-        batch.update(doc(db, 'chats/alice_bob'), { 'lastMessage.text': 'hi', 'lastMessage.editedAt': editedAt });
         await assertFails(batch.commit());
     });
 
@@ -233,32 +244,22 @@ describe('editing messages', () => {
 describe('unsending messages', () => {
     beforeEach(() => seedChat(60));
 
-    // Mirrors chatService.unsendMessage. m2 is the latest message, so the preview is emptied and marked unsent with it.
-    const unsendLatest = (db: Firestore, preview: DocumentData = { 'lastMessage.text': '', 'lastMessage.unsent': true }) => {
+    const unsendLatest = (db: Firestore, preview?: DocumentData) => {
         const batch = writeBatch(db);
         batch.delete(doc(db, 'chats/alice_bob/messages/m2'));
-        batch.update(doc(db, 'chats/alice_bob'), preview);
+        if (preview) batch.update(doc(db, 'chats/alice_bob'), preview);
         return batch.commit();
     };
 
-    it('the sender can unsend their latest message at any time (message + preview batch)', () =>
+    it('the sender can unsend their latest message at any time', () =>
         assertSucceeds(unsendLatest(as('alice'))));
 
-    // chatService.unsendMessage also removes the preview's editedAt (with deleteField), since an unsent preview can't carry one.
-    it('unsending a latest message that was edited removes editedAt from the preview too', async () => {
+    it('clients cannot clear the preview even when unsending', async () => {
         await seed(db => updateDoc(doc(db, 'chats/alice_bob'), { 'lastMessage.editedAt': minutesAgo(30) }));
-        await assertSucceeds(unsendLatest(as('alice'), { 'lastMessage.text': '', 'lastMessage.unsent': true, 'lastMessage.editedAt': deleteField() }));
+        await assertFails(unsendLatest(as('alice'), { 'lastMessage.text': '', 'lastMessage.unsent': true, 'lastMessage.editedAt': deleteField() }));
     });
 
-    it('an unsent preview cannot keep its editedAt', async () => {
-        await seed(db => updateDoc(doc(db, 'chats/alice_bob'), { 'lastMessage.editedAt': minutesAgo(30) }));
-        await assertFails(unsendLatest(as('alice')));
-    });
-
-    it('cannot unsend the latest message without clearing the preview', () =>
-        assertFails(deleteDoc(doc(as('alice'), 'chats/alice_bob/messages/m2'))));
-
-    it('the preview\'s text has to be emptied', () =>
+    it('clients cannot mark previews unsent', () =>
         assertFails(unsendLatest(as('alice'), { 'lastMessage.unsent': true })));
 
     it('cannot unsend someone else\'s message', () =>

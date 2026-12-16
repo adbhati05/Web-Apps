@@ -1,10 +1,30 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useUserAuth } from './UserAuthContext';
 import Loading from '../pages/Loading';
+import { useEffect, useState } from 'react';
+import { chatService } from '../services/chat.service';
+import type { ChatState } from '../utils/useChats';
+import { logError } from '../utils/logger';
+
+// Sharing the chat list with the sidebar avoids a second listener on the Chat page.
+const SignedInPages = ({ uid }: { uid: string }) => {
+    const [state, setState] = useState<ChatState>({ chats: [], chatsLoading: true, chatsError: false });
+
+    useEffect(() => {
+        return chatService.subscribeToChats(uid, chats => {
+            setState({ chats, chatsLoading: false, chatsError: false });
+        }, error => {
+            logError("Failed to load chats:", error);
+            setState({ chats: [], chatsLoading: false, chatsError: true });
+        });
+    }, [uid]);
+
+    return <Outlet context={state} />;
+};
 
 const ProtectedRoutes = () => {
     // Leveraging the useUserAuth hook to get the current state from the auth context.
-    const { status } = useUserAuth();
+    const { status, userInfo } = useUserAuth();
 
     switch (status) {
         // This executes when Firebase hasn't reported who's signed in yet, or if the profile is still loading.
@@ -13,7 +33,8 @@ const ProtectedRoutes = () => {
         
         // This executes when the user is signed in and their profile is loaded: the only case where pages should render.
         case 'ready':
-            return <Outlet />;
+            // Remounting on account changes clears the previous user's notifications.
+            return userInfo ? <SignedInPages key={userInfo.uid} uid={userInfo.uid} /> : <Loading />;
         
         // This executes when the user is signed in, but the profile couldn't be loaded (context already logs the cause so no need to log it here).
         // Throwing an error during render hands it to the route's errorElement, so the "Something went wrong" page will show with the message below.

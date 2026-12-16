@@ -277,10 +277,9 @@ describe('posts/{postId} update: like counter', () => {
 describe('posts/{postId} update: comment counter', () => {
     beforeEach(() => seedPost(POST, 'alice'));
 
-    // This pins the known gap: the comment id is client-generated, so the rules can't tie the counter to a comment doc the way they tie likeCount to the like doc.
-    // If this test ever starts failing, the comment counter Cloud Function from to-do.txt Phase D has probably landed and the rule should be tightened to match.
-    it('+1 succeeds on its own (not bound to a comment doc, see to-do)', () =>
-        assertSucceeds(updateDoc(doc(as('bob'), 'posts', POST), { commentCount: 1 })));
+    // Checking direct counter changes independently of the comment creation and deletion batches.
+    it('only the comment triggers can increment the count', () =>
+        assertFails(updateDoc(doc(as('bob'), 'posts', POST), { commentCount: 1 })));
 
     it('cannot go below 0', () =>
         assertFails(updateDoc(doc(as('bob'), 'posts', POST), { commentCount: -1 })));

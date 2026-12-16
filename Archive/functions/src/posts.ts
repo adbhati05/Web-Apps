@@ -1,4 +1,4 @@
-import { onDocumentDeleted } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentDeleted } from "firebase-functions/v2/firestore";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import * as logger from "firebase-functions/logger";
@@ -108,7 +108,7 @@ export const onPostDeleted = onDocumentDeleted(
             // Referencing and deleting the post's image from Firebase Storage.
             const imageRef = bucket.file(imagePath);
 
-            // The frontend or an earlier invocation may already have deleted the image.
+            // Account cleanup or an earlier invocation may already have deleted the image.
             await imageRef.delete({ ignoreNotFound: true });
 
             logger.info("Post image cleanup completed successfully.", { deletedPostId });
@@ -122,3 +122,33 @@ export const onPostDeleted = onDocumentDeleted(
         }
     }
 );
+
+// Recounting inside a transaction keeps duplicate and out-of-order events harmless.
+const refreshCommentCount = async (postId: string) => {
+    const db = getFirestore();
+    const post = db.collection("posts").doc(postId);
+
+    await db.runTransaction(async transaction => {
+        // Skipping the recount when the post itself was deleted.
+        if (!(await transaction.get(post)).exists) return;
+
+        // Counting the remaining documents instead of applying a second increment on retries.
+        const count = await transaction.get(post.collection("comments").count());
+        transaction.update(post, { commentCount: count.data().count });
+    });
+};
+
+const comments = "posts/{postId}/comments/{commentId}";
+
+// Refreshing the post's comment count after a new comment reaches Firestore.
+export const onCommentCreated = onDocumentCreated(comments, event =>
+    refreshCommentCount(event.params.postId)
+);
+
+// Removing nested likes before updating the surviving post.
+export const onCommentDeleted = onDocumentDeleted(comments, async event => {
+    // A comment's likes survive deletion of their parent document.
+    if (event.data) await getFirestore().recursiveDelete(event.data.ref.collection("likes"));
+
+    await refreshCommentCount(event.params.postId);
+});

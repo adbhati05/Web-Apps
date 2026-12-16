@@ -1,22 +1,13 @@
 /* These are the rule sets for the profile page, which shows a user's profile header and a grid of their posts. */
 /* The layout box and side bar match the Post and StyleBoard pages, only the content inside the container differs. */
 .profile-main-layout {
+    position: relative;
     width: 80vw;
     height: 85vh;
     display: flex;
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
-}
-
-.profile-left-side-bar {
-    flex: 1;
-    height: 100%;
-    overflow-y: auto;
-    background-color: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
-    border-top-left-radius: 10px;
-    border-bottom-left-radius: 10px;
 }
 
 .profile-container {
@@ -87,15 +78,6 @@
         border: none;
         border-radius: 0;
         box-shadow: none;
-    }
-
-    .profile-left-side-bar {
-        flex: none;
-        height: auto;
-        background-color: transparent;
-        border: none;
-        overflow: visible; /* Lets the floating buttons' hover scale and shadows render outside the strip. */
-        margin-bottom: var(--space-md);
     }
 
     .profile-container {
