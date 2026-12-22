@@ -2,11 +2,58 @@
 // The archive is private (only its owner can read or write it, see the archive rules), and like chats it uses an onSnapshot listener, so the archive side bar updates on its own when a piece is added or removed.
 import { collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
+import { logError } from '../utils/logger';
 import { copyPiece } from '../utils/pieces';
 import { docData } from '../utils/timestamps';
 import type { ArchivedPiece, PieceDetail, Post, PostPiece } from '../types';
 
+// The same outfit can appear in several fits and in the archive at once.
+// Share one listener per post until the last thumbnail leaves the board.
+type PhotoListener = (post: Post | null) => void;
+const sources = new Map<string, { post: Post | null, listeners: Set<PhotoListener>, stop: () => void }>();
+
 export const archiveService = {
+    subscribeToSource(postId: string, onChange: PhotoListener): () => void {
+        let source = sources.get(postId);
+
+        if (!source) {
+            const listeners = new Set<PhotoListener>();
+
+            // Ignore a late snapshot if the board already reopened with a new listener.
+            const update = (post: Post | null) => {
+                const current = sources.get(postId);
+                if (!current || current.listeners !== listeners) return;
+
+                current.post = post;
+                listeners.forEach(listener => listener(post));
+            };
+
+            // The saved piece stays readable even if its post was deleted or can't be loaded.
+            const stop = onSnapshot(doc(db, 'posts', postId), snapshot => {
+                update(snapshot.exists() ? { ...docData(snapshot), id: postId } as Post : null);
+            }, error => {
+                logError("Couldn't load a piece's original post:", error);
+                update(null);
+            });
+
+            source = { post: null, listeners, stop };
+            sources.set(postId, source);
+        }
+
+        // A fit opened after the archive loads can show the same post right away.
+        source.listeners.add(onChange);
+        onChange(source.post);
+
+        // Closing a picker should leave the archive and any other fits subscribed.
+        return () => {
+            if (!source.listeners.delete(onChange)) return;
+            if (!source.listeners.size) {
+                source.stop();
+                sources.delete(postId);
+            }
+        };
+    },
+
     // Builds the archive doc ID for a favorited piece: the post's ID and the piece's id joined with an underscore.
     // Since an existing doc can't be overwritten (the rules only allow creating archive docs), this is what stops the same piece from being favorited twice. Using the piece's id (not its position) keeps that true after the post is edited.
     getFavoriteId(postId: string, pieceId: string): string {

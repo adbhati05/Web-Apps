@@ -5,6 +5,7 @@ import { useAlert } from '../alerts/AlertContext';
 import { auth } from '../firebase';
 import type { UserInfo } from '../types';
 import { authService } from '../services/auth.service';
+import { suggestionService } from '../services/suggestion.service';
 import { profileService } from '../services/profile.service';
 import { logError } from '../utils/logger';
 
@@ -66,6 +67,7 @@ export const UserAuthProvider = ({children}: UserAuthProviderProps) => {
             // Whoever was signed in previously, their listener is no longer needed.
             unsubscribeUserDoc?.();
             unsubscribeUserDoc = null;
+            suggestionService.clearCache();
 
             setUser(currentUser);
             setEmailVerified(currentUser?.emailVerified ?? false);

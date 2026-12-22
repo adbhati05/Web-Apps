@@ -12,6 +12,8 @@
   /* Likes, remove buttons, error alerts */
   --color-success: mediumseagreen;
   /* Success alert icons */
+  --color-unread: var(--color-accent);
+  /* Chat and notification indicators */
   --color-warning: orange;
   /* Warning alert icons (non-blocking problems, like a slow upload) */
   --color-border: rgba(0, 0, 0, 0.75);
@@ -83,6 +85,8 @@
   --button-height-xl: 56px;
   --input-height: 40px;
   --shadow-card: 0px 6px 6px var(--color-shadow);
+  --scale-card-hover: 1.02;
+  --scale-card-active: 1.04;
   --scale-hover: 1.03;
   --scale-active: 1.05;
   /* Icon buttons (a button that's only an icon, like the like heart or a close X) grow the icon itself on hover/click instead of using the scale above.
@@ -135,11 +139,6 @@
   transform: translateX(calc(var(--button-height-xl) - var(--button-height-md)));
 }
 
-.toggle-switch:focus-visible {
-  outline: var(--border-width) solid var(--color-text);
-  outline-offset: var(--space-3xs);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .toggle-switch {
     transition: background-color 150ms ease;
@@ -180,5 +179,51 @@ body {
     height: auto;
     min-height: 100vh;
     padding: var(--space-md) 0;
+  }
+}
+
+/* Outline the whole search or comment box when its text field has focus. The X inside gets its own outline. */
+:root :is(button, a[href], [tabindex="0"]):focus-visible,
+:root.keyboard-navigation :is(input, textarea, select):focus,
+:root.keyboard-navigation :is(.search-field, .add-comment-field):has(input:focus) {
+  outline: var(--border-width) solid var(--color-text);
+  outline-offset: var(--space-3xs);
+}
+
+:root.keyboard-navigation :is(.search-field, .add-comment-field) input:focus {
+  outline: none;
+}
+
+/* The edges of a menu clip anything outside the row. Keep the outline just inside it. */
+:root :is([role="menuitem"], [role="menuitemradio"], .left-side-bar-button):focus-visible {
+  outline-offset: calc(-1 * var(--space-2xs));
+}
+
+/* useMenu adds this when a menu would run past the bottom of its list. It opens over the button instead, with the same gap. */
+[role="menu"].menu-above {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: var(--space-2xs);
+}
+
+/* Keep the open and closed positions of drawers and switches, skipping the movement between them. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --scale-card-hover: 1;
+    --scale-card-active: 1;
+    --scale-hover: 1;
+    --scale-active: 1;
+    --scale-icon-sm-hover: 1;
+    --scale-icon-sm-active: 1;
+    --scale-icon-md-hover: 1;
+    --scale-icon-md-active: 1;
+    --scale-icon-lg-hover: 1;
+    --scale-icon-lg-active: 1;
+  }
+
+  *, *::before, *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

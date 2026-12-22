@@ -70,13 +70,14 @@ const ForgotPasswordModal = ({ initialEmail, onClose }: ForgotPasswordModalProps
       {/* A real form so pressing Enter in the field sends the link. noValidate for the same reason as the login form (the app's alerts instead of the browser's bubbles). */}
       <form id="forgot-password-form" className="forgot-password-form" onSubmit={handleSubmit} noValidate>
         <p className="forgot-password-message">Enter the email you signed up with and we'll send you a link to reset your password.</p>
+        {/* Let the modal remember the Forgot password button before moving focus to the email field. */}
         <input
           className="forgot-password-input"
           type="email"
           aria-label="Email address"
           placeholder="Email Address"
           value={email}
-          autoFocus
+          data-initial-focus
           onChange={(e) => setEmail(e.target.value)}
         />
       </form>

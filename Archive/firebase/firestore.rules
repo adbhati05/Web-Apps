@@ -88,6 +88,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Search only returns matching IDs through the callable, which checks blocks and list membership.
+    match /accountSearch/{uid} {
+      allow read, write: if false;
+    }
+
+    match /postSearch/{postId} {
+      allow read, write: if false;
+    }
+
     // Profiles are public to signed-in users. Email stays in Auth and tokens stay private.
     match /users/{userId} {
       // One opt-in per browser, stored separately from public profile data.
@@ -99,12 +108,28 @@ service cloud.firestore {
             && request.resource.data.devices.size() <= 10;
       }
 
-      // Only the owner can read or change who can message them. The three choices match Privacy & safety in Settings.
+      // Only the backend creates activity. Opening a row can only mark it read.
+      match /notifications/{notificationId} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow update: if isSignedIn() && request.auth.uid == userId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+            && request.resource.data.read == true;
+      }
+
       match /private/settings {
+        // Missing switches default to enabled for existing accounts.
+        function validNotifications(n) {
+          return n is map && n.keys().hasOnly(['messages', 'likes', 'comments', 'replies', 'follows'])
+              && n.get('messages', true) is bool && n.get('likes', true) is bool
+              && n.get('comments', true) is bool && n.get('replies', true) is bool
+              && n.get('follows', true) is bool;
+        }
+
         allow read: if isSignedIn() && request.auth.uid == userId;
         allow create, update: if isSignedIn() && request.auth.uid == userId
-            && request.resource.data.keys().hasOnly(['whoCanMessage'])
-            && request.resource.data.whoCanMessage in ['everyone', 'following', 'nobody'];
+            && request.resource.data.keys().hasOnly(['whoCanMessage', 'notifications'])
+            && validNotifications(request.resource.data.get('notifications', {}))
+            && request.resource.data.get('whoCanMessage', 'everyone') in ['everyone', 'following', 'nobody'];
       }
 
       // Both timers belong to the account, so switching posts or chats doesn't restart the wait.
@@ -542,10 +567,54 @@ service cloud.firestore {
 
       // One doc associated per comment, comments are created AS yourself (uid validated), can only be edited by their author, and can be deleted either by their author or by the post's owner (moderation).
       match /comments/{commentId} {
-      	// Same idea as myLikePath() above, just one level deeper, since a comment's likes live at posts/{postId}/comments/{commentId}/likes/{uid}.
-        // Both postId and commentId are in scope here only because this block is nested inside the posts block.
-      	function myCommentLikePath() {
-        	return /databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid);
+        function commentPath() {
+          return /databases/$(database)/documents/posts/$(postId)/comments/$(commentId);
+        }
+
+        // Replies and top-level comments use the same identity, length and five-second timer.
+        // The caller supplies the exact path so one timer write can't authorize two posts.
+        function validComment(id, target) {
+          let d = request.resource.data;
+          // Reading the final owner also rejects a post deleted in the same batch.
+          return isVerified() && hasNotBlockedMe(getAfter(postPath()).data.uid)
+              && withinLimit('lastCommentAt', target, 5)
+              && d.id == id && d.uid == request.auth.uid && isUsername(d.username)
+              && d.comment is string && d.comment.size() > 0 && d.comment.size() <= 500
+              && isNow(d.createdAt) && d.likeCount == 0;
+        }
+
+        // Editing text never changes the author, reply target or server-maintained counters.
+        function editsOwnText() {
+          let d = request.resource.data;
+          return isSignedIn() && request.auth.uid == resource.data.uid
+              && d.diff(resource.data).affectedKeys().hasOnly(['comment', 'editedAt'])
+              && d.comment is string && d.comment.size() > 0 && d.comment.size() <= 500
+              && isNow(d.editedAt);
+        }
+
+        function canDeleteComment() {
+          return isSignedIn() && (request.auth.uid == resource.data.uid
+              || request.auth.uid == get(postPath()).data.uid);
+        }
+
+        // Both sides of the batch must agree on the caller's like and the counter change.
+        function movesLikeCount(likePath) {
+          let d = request.resource.data;
+          return isSignedIn() && d.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
+              && ((d.likeCount == resource.data.likeCount + 1 && !exists(likePath) && existsAfter(likePath))
+               || (d.likeCount == resource.data.likeCount - 1 && exists(likePath) && !existsAfter(likePath)));
+        }
+
+        // Checking the other half of the batch from the like doc. The counter on the comment or reply has to move by the same amount.
+        function pairedLike(parent, userId, delta) {
+          return isSignedIn() && request.auth.uid == userId
+              && getAfter(parent).data.likeCount == get(parent).data.likeCount + delta;
+        }
+
+        function createsLike(parent, userId) {
+          let d = request.resource.data;
+          return isVerified() && d.keys().hasOnly(['uid', 'createdAt'])
+              && d.uid == userId && isNow(d.createdAt) && pairedLike(parent, userId, 1);
         }
 
         // This function handles validation for the optional piece a comment can be about (see CommentPiece in src/types.ts). It's a copy of one of the post's pieces, so the post has to have a piece with this id and name, and the details setting has to match.
@@ -561,72 +630,47 @@ service cloud.firestore {
               && d.piece.hasDetails == get(postPath()).data.hasDetails);
         }
 
-      	allow read: if isSignedIn();
-
-        // The post owner can block the commenter, and the commenter has to wait five seconds between comments across all posts.
-        allow create: if isVerified()
-                      && hasNotBlockedMe(get(postPath()).data.uid)
-                      && withinLimit('lastCommentAt', 'posts/' + postId + '/comments/' + commentId, 5)
-        							&& request.resource.data.keys().hasOnly(['id', 'uid', 'username', 'comment', 'createdAt', 'likeCount', 'piece'])
-                      && request.resource.data.id == commentId
-                      && request.resource.data.uid == request.auth.uid
-                      && isUsername(request.resource.data.username)
-                      && request.resource.data.comment is string
-                      && request.resource.data.comment.size() > 0
-                      && request.resource.data.comment.size() <= 500
-                      && isNow(request.resource.data.createdAt)
-                      && request.resource.data.likeCount == 0
-                      && existsAfter(postPath())
+        allow read: if isSignedIn();
+        allow create: if validComment(commentId, 'posts/' + postId + '/comments/' + commentId)
+                      && request.resource.data.keys().hasOnly(['id', 'uid', 'username', 'comment', 'createdAt', 'likeCount', 'piece'])
                       && commentPieceValid(request.resource.data);
+        allow update: if editsOwnText() || movesLikeCount(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid));
+        allow delete: if canDeleteComment();
 
-        // The two update cases below are additive, same as the post's update cases: an update goes through if EITHER passes, so each one pins down its own field set.
-        // Update case #1: the like counter, which behaves exactly like the post like counter above: it moves by 1 and only when the same batched write also creates/deletes the caller's own like doc.
-
-      	allow update: if isSignedIn()
-        							&& request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount'])
-                      && (
-                      	(request.resource.data.likeCount == resource.data.likeCount + 1
-                        	&& !exists(myCommentLikePath())
-                          && existsAfter(myCommentLikePath()))
-                        ||
-                        (request.resource.data.likeCount == resource.data.likeCount - 1
-                        	&& exists(myCommentLikePath())
-                          && !existsAfter(myCommentLikePath()))
-                      );
-
-        // Update case #2: the author editing their own comment's text. Only comment and editedAt can move, so everything else (id, uid, username, createdAt, likeCount) stays frozen and an edit can't be used to reassign the comment or nudge its like count.
-        // The same size limits as create apply, and editedAt has to be the server's time, so an edited comment is always marked as such (and when).
-        allow update: if isSignedIn()
-        							&& request.auth.uid == resource.data.uid
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comment', 'editedAt'])
-                      && request.resource.data.comment is string
-                      && request.resource.data.comment.size() > 0
-                      && request.resource.data.comment.size() <= 500
-                      && isNow(request.resource.data.editedAt);
-
-        allow delete: if isSignedIn()
-        							&& (request.auth.uid == resource.data.uid
-                       || request.auth.uid == get(postPath()).data.uid);
-
-        // Comment likes, identical in shape to the post likes block above (doc id = the liker's uid, which is what enforces one like per user and toggling your OWN like only).
         match /likes/{userId} {
-        	// Same pairing as the post likes block: the comment's likeCount has to move by delta in the same batch.
-        	function commentLikeCountMoved(delta) {
-          	let commentPath = /databases/$(database)/documents/posts/$(postId)/comments/$(commentId);
-          	return getAfter(commentPath).data.likeCount == get(commentPath).data.likeCount + delta;
+          allow read: if isSignedIn();
+          allow create: if createsLike(commentPath(), userId);
+          allow delete: if pairedLike(commentPath(), userId, -1);
+        }
+
+        // A thread has one level. A reply to another reply points to a sibling in this thread.
+        match /replies/{replyId} {
+          function replyPath() {
+            return /databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/replies/$(replyId);
           }
 
-        	allow read: if isSignedIn();
-          allow create: if isVerified()
-          							&& request.auth.uid == userId
-                        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
-                        && request.resource.data.uid == userId
-                        && isNow(request.resource.data.createdAt)
-                        && commentLikeCountMoved(1);
-          allow update: if false;
-          allow delete: if isSignedIn()
-          							&& request.auth.uid == userId
-                        && commentLikeCountMoved(-1);
+          // The ID and UID have to belong to the same reply in this thread, since that UID determines who gets notified.
+          function validTarget(target) {
+            let sibling = /databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/replies/$(target.id);
+            return target is map && target.keys().hasOnly(['id', 'uid'])
+                && target.id is string && target.id.matches('^[^/]+$') && target.id != replyId
+                && getAfter(sibling).data.uid == target.uid
+                && hasNotBlockedMe(target.uid);
+          }
+
+          allow read: if isSignedIn();
+          allow create: if validComment(replyId, 'posts/' + postId + '/comments/' + commentId + '/replies/' + replyId)
+                        && request.resource.data.keys().hasOnly(['id', 'uid', 'username', 'comment', 'createdAt', 'likeCount', 'replyTo'])
+                        && existsAfter(commentPath()) && hasNotBlockedMe(get(commentPath()).data.uid)
+                        && (!('replyTo' in request.resource.data) || validTarget(request.resource.data.replyTo));
+          allow update: if editsOwnText() || movesLikeCount(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/replies/$(replyId)/likes/$(request.auth.uid));
+          allow delete: if canDeleteComment();
+
+          match /likes/{userId} {
+            allow read: if isSignedIn();
+            allow create: if createsLike(replyPath(), userId);
+            allow delete: if pairedLike(replyPath(), userId, -1);
+          }
         }
       }
     }
@@ -645,7 +689,7 @@ service cloud.firestore {
       function acceptsMessages(ids) {
         let recipient = ids[0] == request.auth.uid ? ids[1] : ids[0];
         let path = /databases/$(database)/documents/users/$(recipient)/private/settings;
-        let choice = exists(path) ? get(path).data.whoCanMessage : 'everyone';
+        let choice = exists(path) ? get(path).data.get('whoCanMessage', 'everyone') : 'everyone';
         return request.auth.uid in ids && hasNotBlockedMe(recipient)
             && (choice == 'everyone' || (choice == 'following'
                 && exists(/databases/$(database)/documents/users/$(recipient)/following/$(request.auth.uid))));

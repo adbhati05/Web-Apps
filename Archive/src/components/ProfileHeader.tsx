@@ -1,4 +1,7 @@
 import './ProfileHeader.css';
+import { useState } from 'react';
+import FollowListModal from './FollowListModal';
+import type { FollowList } from '../services/follow.service';
 import ProfileMenu from './ProfileMenu';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import type { UserInfo } from '../types';
@@ -17,6 +20,9 @@ interface ProfileHeaderProps {
 }
 
 const ProfileHeader = ({ profile, postCount, isOwnProfile, onEditClick, onStyleBoardClick, isFollowing = false, onFollowClick, onMessageClick }: ProfileHeaderProps) => {
+    // Only mount the selected list, so opening a profile doesn't fetch either page of accounts.
+    const [list, setList] = useState<FollowList>();
+
     return (
         <div className='profile-header'>
             <div className='profile-header-main'>
@@ -38,8 +44,17 @@ const ProfileHeader = ({ profile, postCount, isOwnProfile, onEditClick, onStyleB
                     {/* User docs made before the counters existed don't have them, so they fall back to 0. */}
                     <ul className='profile-header-stats'>
                         <li><span className='profile-header-stat-count'>{postCount}</span> {postCount === 1 ? 'post' : 'posts'}</li>
-                        <li><span className='profile-header-stat-count'>{profile.followerCount ?? 0}</span> {profile.followerCount === 1 ? 'follower' : 'followers'}</li>
-                        <li><span className='profile-header-stat-count'>{profile.followingCount ?? 0}</span> following</li>
+                        {/* Both counts open the same modal. The button you pick decides which list it loads. */}
+                        <li>
+                            <button className='profile-header-stat' aria-haspopup="dialog" onClick={() => setList('followers')}>
+                                <span className='profile-header-stat-count'>{profile.followerCount ?? 0}</span> {profile.followerCount === 1 ? 'follower' : 'followers'}
+                            </button>
+                        </li>
+                        <li>
+                            <button className='profile-header-stat' aria-haspopup="dialog" onClick={() => setList('following')}>
+                                <span className='profile-header-stat-count'>{profile.followingCount ?? 0}</span> following
+                            </button>
+                        </li>
                     </ul>
 
                     <div className='profile-header-details'>
@@ -58,6 +73,11 @@ const ProfileHeader = ({ profile, postCount, isOwnProfile, onEditClick, onStyleB
                     <button className='profile-header-button' onClick={onFollowClick}>{isFollowing ? 'Following' : 'Follow'}</button>
                     <button className='profile-header-button' onClick={onMessageClick}>Message</button>
                 </div>
+            )}
+
+            {/* Each list starts with its own rows and cursor, even if the previous request is still running. */}
+            {list && (
+                <FollowListModal key={list} owner={profile.uid} list={list} onClose={() => setList(undefined)} />
             )}
         </div>
     );

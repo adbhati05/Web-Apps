@@ -1,5 +1,5 @@
 import './MessageBubble.css';
-import { useState, useEffect, useRef } from 'react';
+import { useMenu } from '../utils/useMenu';
 import { BsArrowReturnLeft, BsThreeDots } from 'react-icons/bs';
 import type { Message } from '../types';
 
@@ -22,31 +22,16 @@ interface MessageBubbleProps {
 
 const MessageBubble = ({ message, mine, avatarURL, quote, groupPosition, canEdit, highlighted, onReply, onEdit, onUnsend, onQuoteClick }: MessageBubbleProps) => {
 
-    const [menuOpen, setMenuOpen] = useState(false);
-
-    // A ref to the menu's wrapper div, used below to tell whether a click landed inside or outside the menu.
-    const menuRef = useRef<HTMLDivElement>(null);
-
-    // Closes the menu when the user clicks anywhere outside it (same approach as the Comment menu). The listener only exists while the menu is open and is removed by the cleanup.
-    useEffect(() => {
-        if (!menuOpen) return;
-
-        const handleClickOutside = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [menuOpen]);
+    const { menuOpen, closeMenu, triggerProps, menuContainer } = useMenu();
 
     // Each menu option closes the menu before running, so it never stays open over the input bar.
     const handleEdit = () => {
-        setMenuOpen(false);
+        closeMenu();
         onEdit();
     };
 
     const handleUnsend = () => {
-        setMenuOpen(false);
+        closeMenu();
         onUnsend();
     };
 
@@ -77,14 +62,14 @@ const MessageBubble = ({ message, mine, avatarURL, quote, groupPosition, canEdit
                     <BsArrowReturnLeft />
                 </button>
                 {mine && (
-                    <div className='message-bubble-menu-container' ref={menuRef}>
-                        <button className='message-bubble-action-button' onClick={() => setMenuOpen(prev => !prev)} aria-label="Message options">
+                    <div className='message-bubble-menu-container' {...menuContainer}>
+                        <button className='message-bubble-action-button' {...triggerProps} aria-label="Message options">
                             <BsThreeDots />
                         </button>
                         {menuOpen && (
-                            <div className='message-bubble-menu'>
-                                {canEdit && <button className='message-bubble-menu-item' onClick={handleEdit}>Edit</button>}
-                                <button className='message-bubble-menu-item message-bubble-menu-item-danger' onClick={handleUnsend}>Unsend</button>
+                            <div className='message-bubble-menu' role="menu" aria-label="Message options">
+                                {canEdit && <button role="menuitem" className='message-bubble-menu-item' onClick={handleEdit}>Edit</button>}
+                                <button role="menuitem" className='message-bubble-menu-item message-bubble-menu-item-danger' onClick={handleUnsend}>Unsend</button>
                             </div>
                         )}
                     </div>

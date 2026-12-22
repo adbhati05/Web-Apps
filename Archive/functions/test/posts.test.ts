@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll, vi } from "vitest";
-import { onPostDeleted } from "../src/posts";
+import { onPostDeleted, onReplyCreated, refreshCounts } from "../src/posts";
 import { getStorage } from "firebase-admin/storage";
-import type { DocumentReference } from "firebase-admin/firestore";
+import { FieldPath, type DocumentReference } from "firebase-admin/firestore";
 import { db, bucket, getImageURL, uploadTestImage, stopEnv, waitOptions } from "./helpers";
 
 // Using testPosts for direct calls so the emulator doesn't trigger a second deletion.
@@ -376,6 +376,90 @@ describe("comment triggers", () => {
             }, waitOptions);
         } finally {
             // Removing the remaining post and its second comment.
+            await db.recursiveDelete(postRef);
+        }
+    }, 60000);
+});
+
+describe("Reply counts and cleanup", () => {
+    it("adds up replies across threads and corrects an older total", async () => {
+        const { postRef, commentRef } = createPostRefs("posts");
+        const other = postRef.collection("comments").doc();
+        const plain = postRef.collection("comments").doc();
+
+        try {
+            // Two comments have a reply each. The third never gets a replyCount, like comments from before threads existed.
+            await postRef.set({ commentCount: 0 });
+            await Promise.all([commentRef, other, plain].map(ref => ref.set({ uid: "userA" })));
+            await Promise.all([commentRef, other].map(ref => ref.collection("replies").add({ uid: "userB" })));
+
+            await vi.waitFor(async () => {
+                expect((await postRef.get()).get("commentCount")).toBe(5);
+            }, waitOptions);
+            expect((await plain.get()).get("replyCount")).toBeUndefined();
+
+            // Put back a total that left out the replies, then recount the way the backfill script does.
+            await postRef.update({ commentCount: 3 });
+            await refreshCounts(postRef.id);
+            expect((await postRef.get()).get("commentCount")).toBe(5);
+        } finally {
+            await db.recursiveDelete(postRef);
+        }
+    }, 60000);
+
+    it("recounts concurrent replies and ignores late events after deletion", async () => {
+        const { postRef, commentRef } = createPostRefs("posts");
+        const first = commentRef.collection("replies").doc();
+        const second = commentRef.collection("replies").doc();
+        const firstLike = first.collection("likes").doc("userB");
+        const secondLike = second.collection("likes").doc("userA");
+
+        try {
+            // Two authors replying at once should count toward the thread and the post's total.
+            await postRef.set({ commentCount: 0 });
+            await commentRef.set({ uid: "userA" });
+            await Promise.all([first.set({ uid: "userA" }), second.set({ uid: "userB" })]);
+            await Promise.all([firstLike.set({ uid: "userB" }), secondLike.set({ uid: "userA" })]);
+
+            await vi.waitFor(async () => {
+                expect((await postRef.get()).get("commentCount")).toBe(3);
+                expect((await commentRef.get()).get("replyCount")).toBe(2);
+            }, waitOptions);
+
+            // A creation event carries a query snapshot of the reply before it's deleted.
+            const snapshot = await first.parent.where(FieldPath.documentId(), "==", first.id).get();
+            expect(snapshot.size).toBe(1);
+
+            type ReplyEvent = Parameters<typeof onReplyCreated.run>[0];
+            const event: Pick<ReplyEvent, "params" | "data"> = {
+                params: { postId: postRef.id, commentId: commentRef.id, replyId: first.id },
+                data: snapshot.docs[0]
+            };
+
+            // Wait for the like and count cleanup before replaying creation so the two checks are independent.
+            await first.delete();
+            await vi.waitFor(async () => {
+                expect((await firstLike.get()).exists).toBe(false);
+                expect((await commentRef.get()).get("replyCount")).toBe(1);
+                expect((await postRef.get()).get("commentCount")).toBe(2);
+            }, waitOptions);
+
+            // Replaying the event shouldn't count the deleted reply again in either place.
+            await onReplyCreated.run(event as ReplyEvent);
+            expect((await commentRef.get()).get("replyCount")).toBe(1);
+            expect((await postRef.get()).get("commentCount")).toBe(2);
+
+            // Removing the parent clears the remaining reply and its likes, even from another author.
+            await commentRef.delete();
+            await vi.waitFor(async () => {
+                expect((await second.get()).exists).toBe(false);
+                expect((await secondLike.get()).exists).toBe(false);
+                expect((await postRef.get()).get("commentCount")).toBe(0);
+            }, waitOptions);
+
+            await onReplyCreated.run(event as ReplyEvent);
+            expect((await commentRef.get()).exists).toBe(false);
+        } finally {
             await db.recursiveDelete(postRef);
         }
     }, 60000);

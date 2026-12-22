@@ -1,0 +1,66 @@
+/* Keep the icon inside the same bordered field on Search and in the follow lists. */
+.search-field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    width: 100%;
+    height: var(--input-height);
+    padding: 0 var(--space-md);
+    background-color: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-md);
+}
+
+/* The icon is part of the label so clicking it also puts the cursor in the field. */
+.search-field label {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: var(--space-md);
+}
+
+/* Let the input shrink when the X appears to its right. */
+.search-field input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: none;
+    outline: none;
+}
+
+/* Use the same X as the comment box instead of the browser's built-in clear button. */
+.search-field input::-webkit-search-cancel-button {
+    appearance: none;
+    display: none;
+}
+
+.search-clear {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--button-height-md);
+    height: var(--button-height-md);
+    font-size: 24px;
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+/* Grow just the X, keeping its click area and the text beside it in place. */
+@media (prefers-reduced-motion: no-preference) {
+    .search-clear svg {
+        transition: transform 0.15s ease;
+    }
+
+    .search-clear:hover svg {
+        transform: scale(var(--scale-icon-sm-hover));
+    }
+
+    .search-clear:active svg {
+        transform: scale(var(--scale-icon-sm-active));
+    }
+}

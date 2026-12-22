@@ -1,16 +1,18 @@
+import type { RenderThumbnail } from './PieceThumbnail';
 import './FitFormOverlay.css';
 import { useState } from 'react';
 import { BsPlus, BsX } from 'react-icons/bs';
 import Modal from './Modal';
-import { FIT_SECTIONS, emptySections } from '../services/fit.service';
+import { FIT_SECTIONS, emptySections, copyFitPiece } from '../services/fit.service';
 import { FIT_SECTION_MAX, FIT_NAME_MAX } from '../utils/limits';
-import { copyPiece } from '../utils/pieces';
-import type { ArchivedPiece, Fit, FitPiece, FitSection } from '../types';
+import type { ArchivedPiece, Fit, FitSection } from '../types';
 
 // This component is the overlay for planning a fit, opened from the big plus button on the style board (to add a new fit) or by clicking a fit on the board (to edit it).
 // It has an optional name and one section for each part of an outfit (Headwear, Tops, Bottoms, Footwear, Accessories). Each section's Add button opens a list of the pieces in your archive to pick from.
 // The style board page does the actual saving and deleting through the callbacks, and closes the overlay once they're done.
 interface FitFormOverlayProps {
+    renderThumbnail: RenderThumbnail,
+    viewingPost: boolean,
     archive: ArchivedPiece[],
     fit?: Fit, // The fit being edited. Not passed when planning a new one.
     defaultLabel: string, // What the fit is called without a name ("Fit #3"), shown as the name field's placeholder.
@@ -19,7 +21,7 @@ interface FitFormOverlayProps {
     onDelete?: () => Promise<void>, // Only for an existing fit.
 }
 
-const FitFormOverlay = ({ archive, fit, defaultLabel, onClose, onSave, onDelete }: FitFormOverlayProps) => {
+const FitFormOverlay = ({ renderThumbnail, viewingPost, archive, fit, defaultLabel, onClose, onSave, onDelete }: FitFormOverlayProps) => {
     // Drafts of the name and sections, so nothing on the board changes until Save. Editing starts from the fit's current pieces.
     const [name, setName] = useState(fit?.name ?? '');
     const [sections, setSections] = useState<Fit['sections']>(fit ? { ...emptySections(), ...fit.sections } : emptySections());
@@ -36,12 +38,7 @@ const FitFormOverlay = ({ archive, fit, defaultLabel, onClose, onSave, onDelete 
 
     // Adds an archived piece to a section as its own copy (see FitPiece), so the fit keeps it even if it's later removed from the archive.
     const addPiece = (section: FitSection, archived: ArchivedPiece) => {
-        const fitPiece: FitPiece = {
-            archiveId: archived.id,
-            ...copyPiece(archived, archived.hasDetails),
-            hasDetails: archived.hasDetails,
-            fromUsername: archived.fromUsername
-        };
+        const fitPiece = copyFitPiece(archived);
         setSections(prev => ({ ...prev, [section]: [...prev[section], fitPiece] }));
 
         // Closing the picker once the section is full, since nothing more can go in it.
@@ -84,6 +81,9 @@ const FitFormOverlay = ({ archive, fit, defaultLabel, onClose, onSave, onDelete 
     const closeConfirmation = () => {
         if (!saving) setConfirmingDelete(false);
     };
+
+    // Keep the draft and picker selection here while the post handles Escape.
+    if (viewingPost) return null;
 
     return (
         <>
@@ -148,6 +148,7 @@ const FitFormOverlay = ({ archive, fit, defaultLabel, onClose, onSave, onDelete 
                                 <div className='fit-form-chips'>
                                     {sections[key].map((piece, index) => (
                                         <span key={`${piece.archiveId}-${index}`} className='fit-form-chip'>
+                                            {renderThumbnail(piece)}
                                             <span className='fit-form-chip-name'>{piece.name}</span>
                                             <button className='fit-form-chip-remove' onClick={() => removePiece(key, index)} aria-label={`Remove ${piece.name}`}>
                                                 <BsX />
@@ -159,17 +160,20 @@ const FitFormOverlay = ({ archive, fit, defaultLabel, onClose, onSave, onDelete 
                                 <p className='fit-form-empty'>Nothing yet</p>
                             )}
 
-                            {/* The archive pieces to pick from, shown under the section while its Add button is toggled on. */}
+                            {/* The thumbnail opens the outfit. Clicking the name adds the piece to this section. */}
                             {pickerSection === key && (
                                 <div className='fit-form-picker'>
                                     {available.length === 0 ? (
                                         <p className='fit-form-empty'>Every piece in your archive is already in {label.toLowerCase()}.</p>
                                     ) : (
                                         available.map(piece => (
-                                            <button key={piece.id} className='fit-form-picker-item' onClick={() => addPiece(key, piece)}>
-                                                <span className='fit-form-picker-name'>{piece.name}</span>
-                                                <span className='fit-form-picker-from'>{piece.source === 'own' ? 'Your piece' : `from ${piece.fromUsername}`}</span>
-                                            </button>
+                                            <div key={piece.id} className='fit-form-picker-row'>
+                                                {renderThumbnail(piece)}
+                                                <button className='fit-form-picker-item' onClick={() => addPiece(key, piece)}>
+                                                    <span className='fit-form-picker-name'>{piece.name}</span>
+                                                    <span className='fit-form-picker-from'>{piece.source === 'own' ? 'Your piece' : `from ${piece.fromUsername}`}</span>
+                                                </button>
+                                            </div>
                                         ))
                                     )}
                                 </div>

@@ -1,15 +1,23 @@
-// Archive sends data-only pushes so the browser never displays private message text.
+// Only show generic text on the lock screen. Resolve names and content after sign-in.
 self.addEventListener("push", event => {
-    if (event.data?.json().data?.action !== "message") return;
+    const data = event.data?.json()?.data;
+    if (!data) return;
 
-    // Keeping the worker alive until the browser displays the alert.
-    event.waitUntil(self.registration.showNotification("Archive", {
-        body: "You have a new message."
-    }));
+    // A message opens its conversation. Home looks up the other alerts by ID in the signed-in user's inbox.
+    if (data.action === "message") {
+        const url = data.chatId ? "/chat?conversation=" + encodeURIComponent(data.chatId) : "/chat";
+        event.waitUntil(self.registration.showNotification("Archive", {
+            body: "You have a new message.", data: { url }
+        }));
+    } else if (data.action === "activity" && /^[a-f0-9]{64}$/.test(data.id)) {
+        event.waitUntil(self.registration.showNotification("Archive", {
+            body: "You have new activity.", data: { url: "/?activity=" + data.id }
+        }));
+    }
 });
 
-// Opening the chat list without putting participant details in the notification.
+// Older message notifications have no saved destination.
 self.addEventListener("notificationclick", event => {
     event.notification.close();
-    event.waitUntil(self.clients.openWindow("/chat"));
+    event.waitUntil(self.clients.openWindow(event.notification.data?.url || "/chat"));
 });

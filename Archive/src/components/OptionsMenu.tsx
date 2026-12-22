@@ -1,5 +1,5 @@
 import './OptionsMenu.css';
-import { useState, useEffect, useRef } from 'react';
+import { useMenu } from '../utils/useMenu';
 import { BsList } from 'react-icons/bs';
 
 // Posts and profiles share the same three-line menu. Each caller handles its own actions and confirmation modals.
@@ -10,38 +10,25 @@ interface OptionsMenuProps {
 }
 
 const OptionsMenu = ({ label, actions, disabled }: OptionsMenuProps) => {
-    const [menuOpen, setMenuOpen] = useState(false);
-
-    // A ref to the button and its menu, used below to tell whether a click landed inside or outside the menu.
-    const menuRef = useRef<HTMLDivElement>(null);
-
-    // Closes the menu when the user clicks anywhere outside it, same approach as the Comment and PieceItem menus.
-    useEffect(() => {
-        if (!menuOpen) return;
-
-        const handleClickOutside = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [menuOpen]);
+    // Keep the keyboard controls here so the post and profile menus only have to supply their actions.
+    const { menuOpen, closeMenu, triggerProps, menuContainer } = useMenu();
 
     return (
-        <div className='post-menu-container' ref={menuRef}>
-            <button className='post-menu-button' onClick={() => setMenuOpen(prev => !prev)} disabled={disabled} aria-label={label} aria-haspopup="menu" aria-expanded={menuOpen}>
+        <div className='post-menu-container' {...menuContainer}>
+            <button className='post-menu-button' {...triggerProps} disabled={disabled} aria-label={label}>
                 <BsList />
             </button>
 
             {/* Close the menu before running the action so it doesn't stay open behind a modal. */}
             {menuOpen && (
                 <div className='post-menu' role="menu" aria-label={label}>
+                    {/* The caller decides which actions to show and which ones get the red label. */}
                     {actions.map(({ label, onClick, danger }) => (
                         <button
                             key={label}
                             role="menuitem"
                             className={`post-menu-item${danger ? ' post-menu-item-danger' : ''}`}
-                            onClick={() => { setMenuOpen(false); onClick(); }}
+                            onClick={() => { closeMenu(); onClick(); }}
                         >
                             {label}
                         </button>

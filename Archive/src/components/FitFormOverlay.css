@@ -163,8 +163,30 @@
     border-radius: var(--radius-sm);
 }
 
-/* Each row is a whole-width button: the piece name with who it's from under it. */
+/* The photo opens the post. Clicking the rest of the row adds the piece to the fit. */
+.fit-form-picker-row {
+    display: flex;
+    align-items: center;
+    border-bottom: var(--border-width) solid var(--color-muted-bg);
+    border-radius: var(--radius-menu-item);
+}
+
+.fit-form-picker-row:last-child {
+    border-bottom: none;
+}
+
+.fit-form-picker-row:hover {
+    background-color: var(--color-accent);
+}
+
+.fit-form-picker-row .piece-thumbnail {
+    margin-left: var(--space-sm);
+}
+
+/* The name and who it's from make up the rest of the row's Add button. */
 .fit-form-picker-item {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -172,19 +194,16 @@
     padding: var(--space-sm) var(--space-md);
     background-color: transparent;
     border: none;
-    border-bottom: var(--border-width) solid var(--color-muted-bg);
-    border-radius: var(--radius-menu-item);
     color: var(--color-text);
     text-align: left;
     cursor: pointer;
 }
 
-.fit-form-picker-item:last-child {
-    border-bottom: none;
-}
-
-.fit-form-picker-item:hover {
-    background-color: var(--color-accent);
+/* Tighten the padding around a thumbnail, leaving text-only pieces in their usual pill shape. */
+.fit-form-chip:has(.piece-thumbnail) {
+    padding-left: var(--space-3xs);
+    border-radius: var(--radius-md);
+    gap: var(--space-xs);
 }
 
 .fit-form-picker-name {

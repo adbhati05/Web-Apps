@@ -96,13 +96,13 @@ const PostCard = ({ postId, username, dateCreated, caption, imageURL, likeCount:
 
                 <div className='post-actions-container'>
                     <div className='like-container'>
-                        <button className='like-button' onClick={handleLike}>
+                        <button className='like-button' aria-label="Like post" aria-pressed={liked} onClick={handleLike}>
                             {liked ? <BsHeartFill className='like-button-liked' /> : <BsHeart />}
                         </button>
                         <p className='like-count'>{likeCount ? likeCount : ''}</p>
                     </div>
                     <div className='comment-container'>
-                        <button className='comment-button' onClick={onCommentClick}><BsChatLeft /></button>
+                        <button className='comment-button' aria-label="Open comments" onClick={onCommentClick}><BsChatLeft /></button>
                     </div>
                 </div>
                 <div className='post-caption-container'>

@@ -1,33 +1,26 @@
+import { useLiveDocuments, useProfiles } from '../utils/useLiveDocuments';
 import './PostFeed.css';
 import PostCard from './PostCard';
 import PostMenu from './PostMenu';
 import LoadingSpinner from './LoadingSpinner';
 import { postService, type PostCursor } from '../services/post.service';
-import { profileService } from '../services/profile.service';
 import { archiveService } from '../services/archive.service';
 import { useAlert } from '../alerts/AlertContext';
 import { useSignedInUser, useUserAuth } from '../auth/UserAuthContext';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { Post, UserInfo } from '../types';
+import type { Post } from '../types';
 import { logError } from '../utils/logger';
 
-// Fetches one page of the feed plus what is needed to populate the corresponding PostCard components: whether the signed-in user has liked each post and each author's profile.
-// Used for the first page and every page after it, so each page is only concerned with looking up its own posts and authors (not the whole feed again).
-const fetchFeedPage = async (uid: string, cursor?: PostCursor) => { 
+// Only look up likes for the new page. Each card gets its author's current profile below.
+const fetchFeedPage = async (uid: string, cursor?: PostCursor) => {
     const page = await postService.getPosts(cursor);
-
-    // The like lookup and author look ups don't depend on each other, so they're being ran concurrently here.
-    // getLikedPostIds checks the whole page in one query (instead of one read per post), and hands back the IDs of the posts the user has liked.
-    const [likedIds, pageAuthors] = await Promise.all([
-        postService.getLikedPostIds(page.posts.map(post => post.id), uid),
-        profileService.getProfilesByUids(page.posts.map(post => post.uid))
-    ]);
+    const likedIds = await postService.getLikedPostIds(page.posts.map(post => post.id), uid);
 
     // Turning the set of liked IDs into the post ID -> liked? map the cards read from (posts that aren't in the set weren't liked).
     const likedFlags: Record<string, boolean> = {};
     page.posts.forEach(post => { likedFlags[post.id] = likedIds.has(post.id); });
 
-    return { ...page, likedFlags, pageAuthors };
+    return { ...page, likedFlags };
 }
 
 // This component fetches all posts from the database and displays them in the feed.
@@ -46,7 +39,7 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
     const [likedByMe, setLikedByMe] = useState<Record<string, boolean>>({});
 
     // Each post's author profile (UID -> profile). Posts only store the author's uid and username, so this is where the profile picture and the link to their profile come from.
-    const [authors, setAuthors] = useState<Record<string, UserInfo>>({});
+    const authors = useProfiles(posts.map(post => post.uid));
 
     const { requireVerification } = useUserAuth();
     const { showAlert } = useAlert();
@@ -79,7 +72,6 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
 
                 setPosts(page.posts);
                 setLikedByMe(page.likedFlags);
-                setAuthors(page.pageAuthors);
                 setCursor(page.cursor);
                 setHasMore(page.hasMore);
                 setLoading(false);
@@ -94,17 +86,12 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
         fetchPosts();
     }, [currentUserId]);
 
-    // Keeping the feed in sync when one of your posts is edited or deleted, whether that happened from a card here or from the overlay (which Home opens, so the feed can't hear about it any other way).
-    // The cleanup stops listening when the feed unmounts, same as the chat subscriptions.
-    useEffect(() => {
-        return postService.subscribeToPostChanges((change) => {
-            if (change.type === 'updated') {
-                setPosts(prev => prev.map(post => post.id === change.post.id ? change.post : post));
-            } else {
-                setPosts(prev => prev.filter(post => post.id !== change.postId));
-            }
-        });
-    }, []);
+    // Replace the whole card so its menus and the overlay both receive the updated pieces.
+    useLiveDocuments(posts.map(post => post.id), postService.subscribeToPost, (id, updated) => {
+        setPosts(prev => updated
+            ? prev.map(post => post.id === id ? updated : post)
+            : prev.filter(post => post.id !== id));
+    });
 
     // This function fetches the next page of posts after the last one has been loaded and appends them to the feed. The guard is in place to stop it from running twice at once or when there's nothing left.
     // A failure only shows an alert; the posts already loaded state and hasMore is unchanged so it can be tried again.
@@ -123,7 +110,6 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
                 return [...prev, ...page.posts.filter(post => !loadedIds.has(post.id))];
             });
             setLikedByMe(prev => ({ ...prev, ...page.likedFlags }));
-            setAuthors(prev => ({ ...prev, ...page.pageAuthors }));
             setCursor(page.cursor);
             setHasMore(page.hasMore);
         } catch (error) {

@@ -10,7 +10,6 @@
 
 /* The rule sets below are dedicated to styling the pfp/username button and the dropdown menu that is shown when it's clicked. */
 .profile-dropdown {
-    margin-left: auto;
     position: relative;
 }
 
@@ -63,7 +62,7 @@
     display: flex;
     flex-direction: column;
     position: absolute; /* Allows the dropdown to appear above the other elements on the webpage. */
-    z-index: 1; /* This sets the dropdown to appear above the other elements on the webpage on the z-axis. */
+    z-index: 30; /* Keeps the dropdown over the page below, including the search field (1) and the sidebar's drawer (20). Overlays start at 1000. */
     top: 100%; /* Places dropdown right below the button */
     right: 0; /* Aligns dropdown to right edge of button. */
     width: 120px;
@@ -118,5 +117,27 @@
     .username {
         font-size: var(--font-size-md);
         max-width: 80px;
+    }
+}
+
+/* The search shortcut and profile button share the same height, border and hover. */
+.pfp-button.top-search-button {
+    width: var(--button-height-xl);
+    flex-shrink: 0;
+    padding: 0;
+    margin-left: auto;
+    margin-right: var(--space-md);
+    border-radius: var(--radius-round);
+    font-size: var(--font-size-xl);
+}
+
+/* Keep both shortcuts in the top bar on narrow phones. */
+@media (max-width: 400px) {
+    .pfp-button .username {
+        display: none;
+    }
+
+    .pfp-button .pfp {
+        margin-right: 0;
     }
 }

@@ -82,6 +82,11 @@ describe("deleteAccount", () => {
         const otherImage = bucket.file(`posts/${other.id}/123.jpg`);
 
         // Including both sides of the follows, private records and activity on the other user's post.
+        const thread = post.collection("comments").doc();
+        const removedThread = post.collection("comments").doc();
+        const nested = removedThread.collection("replies").doc();
+        const incoming = user.collection("notifications").doc();
+        const outgoing = other.collection("notifications").doc();
         const records = [
             user.collection("following").doc(other.id),
             user.collection("followers").doc(other.id),
@@ -92,14 +97,23 @@ describe("deleteAccount", () => {
             other.collection("following").doc(uid),
             other.collection("blocked").doc(uid),
             post.collection("likes").doc(uid),
-            post.collection("comments").doc()
+            thread.collection("replies").doc(),
+            removedThread
         ];
 
         try {
-            // Starting each affected counter at one so a missed decrement is visible.
+            // The other user's thread should survive without the deleted user's reply.
             const batch = db.batch();
             batch.set(other, { followerCount: 1, followingCount: 1 });
-            batch.set(post, { uid: other.id, likeCount: 1, commentCount: 1 });
+            batch.set(post, { uid: other.id, likeCount: 1, commentCount: 2 });
+            batch.set(thread, { uid: other.id, replyCount: 1 });
+
+            // The other author's reply belongs to the thread being removed, so it must go too.
+            batch.set(nested, { uid: other.id });
+
+            // Removing an account also clears its activity from the other inbox.
+            batch.set(incoming, { actorId: other.id });
+            batch.set(outgoing, { actorId: uid });
             batch.set(own, { uid, imageURL: await uploadTestImage(postImage) });
             batch.set(chat, { participantIds: [uid, other.id] });
             for (const ref of records) batch.set(ref, { uid });
@@ -111,7 +125,7 @@ describe("deleteAccount", () => {
             await deleteAccount.run(requestFor(uid, { uid: other.id }));
 
             // Checking that the account's documents and both image folders were cleared.
-            const deleted = await db.getAll(user, claim, chat, own, ...records);
+            const deleted = await db.getAll(user, claim, chat, own, incoming, outgoing, ...records);
             expect(deleted.every(doc => !doc.exists)).toBe(true);
             expect((await image.exists())[0]).toBe(false);
             expect((await postImage.exists())[0]).toBe(false);
@@ -125,7 +139,9 @@ describe("deleteAccount", () => {
 
             // The comment trigger can finish after the deletion callable returns.
             await vi.waitFor(async () => {
-                expect((await post.get()).data()).toMatchObject({ commentCount: 0, likeCount: 0 });
+                expect((await post.get()).data()).toMatchObject({ commentCount: 1, likeCount: 0 });
+                expect((await nested.get()).exists).toBe(false);
+                expect((await thread.get()).get("replyCount")).toBe(0);
             }, waitOptions);
         } finally {
             // Cleaning up only these accounts and images, even when an assertion fails.

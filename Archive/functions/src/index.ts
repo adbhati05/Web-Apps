@@ -8,7 +8,7 @@ initializeApp();
 setGlobalOptions({ maxInstances: 10 });
 
 // Exporting the Firestore triggers for posts, messages, profiles and email delivery.
-export { onPostDeleted, onCommentCreated, onCommentDeleted } from "./posts";
+export { onPostDeleted, onCommentCreated, onCommentDeleted, onReplyCreated, onReplyDeleted } from "./posts";
 export { onMessageCreated, onMessageUpdated, onMessageDeleted } from "./chats";
 export { onUsernameChanged } from "./users";
 export { onEmailCreated } from "./delivery";
@@ -16,3 +16,12 @@ export { onEmailCreated } from "./delivery";
 // Exporting the account and email actions called directly by the frontend.
 export { signUp, deleteAccount } from "./account";
 export { sendVerificationReceipt, requestVerification, requestPasswordReset, requestEmailChange, changePassword } from "./emails";
+
+// Social activity and removal of alerts between blocked accounts.
+export {
+    onPostLikeActivity, onCommentLikeActivity, onReplyLikeActivity,
+    onCommentActivity, onReplyActivity, onFollowActivity, onActivityBlocked
+} from "./notifications";
+
+// Private search indexes and the signed-in lookup shared by Search and the follow lists.
+export { onAccountSearchWritten, onPostSearchWritten, searchArchive } from "./search";

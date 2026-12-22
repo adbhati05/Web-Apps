@@ -121,6 +121,17 @@
     font-size: var(--font-size-md);
 }
 
+/* Keep the two clickable counts lined up with the post count. */
+.profile-header-stat {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+}
+
 .profile-header-stat-count {
     font-weight: bold;
 }

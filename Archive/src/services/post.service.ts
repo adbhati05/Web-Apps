@@ -1,6 +1,6 @@
 import { commitWithLimit } from './limits.service';
 // This will include all Firebase functionality necessary for post operations.
-import { collection, doc, getDoc, getDocs, deleteDoc, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
+import { collection, doc, onSnapshot, getDoc, getDocs, deleteDoc, updateDoc, writeBatch, increment, query, orderBy, where, serverTimestamp, limit, startAfter, collectionGroup, documentId } from 'firebase/firestore';
 import type { QueryDocumentSnapshot, QueryConstraint, DocumentData } from 'firebase/firestore';
 import { db } from '../firebase';
 import { storageService } from './storage.service';
@@ -16,6 +16,11 @@ export const PROFILE_PAGE_SIZE = 12;
 // Same idea as FEED_PAGE_SIZE for a post's comments in the overlay. Also kept at 30 or fewer, since getLikedCommentIds uses the same "in" filter as getLikedPostIds.
 export const COMMENT_PAGE_SIZE = 20;
 
+// A parent ID switches all comment operations to that comment's one level of replies.
+const commentCollection = (postId: string, parentId?: string) => parentId
+    ? collection(db, "posts", postId, "comments", parentId, "replies")
+    : collection(db, "posts", postId, "comments");
+
 // Keeping track of where each page of the feed ends via the last post's snapshot. startAfter in the next query will pick up right after it.
 export type PostCursor = QueryDocumentSnapshot<DocumentData>;
 
@@ -24,6 +29,14 @@ export type PostPage = {
     posts: Post[],
     cursor: PostCursor | null,
     hasMore: boolean
+};
+
+// Only top-level comments carry a piece. Replies always follow their parent thread.
+type CommentPageOptions = {
+    cursor?: PostCursor,
+    parentId?: string,
+    pieceId?: string,
+    focusId?: string // The comment or reply opened from a notification.
 };
 
 // One page of a post's comments, the same shape as PostPage (cursor is the last comment's snapshot, null when the page is empty).
@@ -49,6 +62,21 @@ const notifyPostChange = (change: PostChange) => {
 };
 
 export const postService = {
+    // Activity can point to a post outside the loaded feed.
+    async getPost(postId: string): Promise<Post | null> {
+        const snapshot = await getDoc(doc(db, "posts", postId));
+        return snapshot.exists() ? { ...docData(snapshot), id: postId } as Post : null;
+    },
+
+    // Keep a loaded card or overlay in sync with edits made from another account.
+    subscribeToPost(postId: string, onChange: (post: Post | null) => void, onError: (error: Error) => void) {
+        return onSnapshot(doc(db, "posts", postId), { includeMetadataChanges: true }, snapshot => {
+            // Wait for pending writes to settle. A cache miss alone doesn't mean the post was deleted.
+            if (snapshot.metadata.hasPendingWrites || (!snapshot.exists() && snapshot.metadata.fromCache)) return;
+            onChange(snapshot.exists() ? { ...docData(snapshot), id: postId } as Post : null);
+        }, onError);
+    },
+
     async createPost(
         caption: string,
         pieces: PostPiece[],
@@ -211,14 +239,17 @@ export const postService = {
 
     // Fetches one page of a post's comments, oldest first. Works the same way as getPosts: leave cursor out for the first page, then pass the previous page's cursor to get the next one.
     // Since comments are oldest first, each page moves forward in time (newer comments), and the COMMENT_PAGE_SIZE + 1 fetch is the same check for whether another page exists.
-    async getComments(postId: string, cursor?: PostCursor): Promise<CommentPage> {
+    async getComments(postId: string, { cursor, parentId, pieceId }: CommentPageOptions = {}): Promise<CommentPage> {
+        // Filter before applying the page limit so a match beyond the first 20 comments is still found.
         const constraints: QueryConstraint[] = [
+            ...(pieceId && !parentId ? [where("piece.pieceId", "==", pieceId)] : []),
             orderBy("createdAt", "asc"),
             ...(cursor ? [startAfter(cursor)] : []),
             limit(COMMENT_PAGE_SIZE + 1)
         ];
 
-        const querySnapshot = await getDocs(query(collection(db, "posts", postId, "comments"), ...constraints));
+        const querySnapshot = await getDocs(query(commentCollection(postId, parentId), ...constraints));
+        // Use the last displayed comment as the cursor. Using the extra one would skip it on the next page.
         const pageDocs = querySnapshot.docs.slice(0, COMMENT_PAGE_SIZE);
 
         return {
@@ -228,10 +259,49 @@ export const postService = {
         };
     },
 
+    // Load the comments and their likes together. The open thread listens for changes to its authors.
+    async fetchCommentPage(postId: string, uid: string, options: CommentPageOptions = {}) {
+        const { parentId, focusId, pieceId } = options;
+        const page = await postService.getComments(postId, options);
+
+        // Put the linked row first without moving the cursor past intervening pages.
+        // mergeComments skips the extra row when its normal page eventually loads.
+        let unavailable = false;
+        if (focusId && !pieceId) {
+            let focused = page.comments.find(item => item.id === focusId);
+            if (!focused) {
+
+                // Fetching just the linked row saves us from reading every page between it and the start of the list.
+                const snapshot = await getDoc(doc(commentCollection(postId, parentId), focusId));
+                if (snapshot.exists()) focused = { ...docData(snapshot), id: snapshot.id } as Comment;
+                else unavailable = true;
+            }
+
+            if (focused) page.comments = [focused, ...page.comments.filter(item => item.id !== focusId)];
+        }
+
+        const likedIds = await postService.getLikedCommentIds(postId, page.comments.map(comment => comment.id), uid, parentId);
+
+        // Turning the set of liked IDs into the lookup each Comment uses to fill in its heart.
+        const likedFlags: Record<string, boolean> = {};
+        page.comments.forEach(comment => { likedFlags[comment.id] = likedIds.has(comment.id); });
+
+        return { ...page, likedFlags, unavailable };
+    },
+
+    // Adds a page of comments to the ones already shown, skipping any that are already there, and keeps the list oldest first.
+    // The sort matters because a comment you post goes straight onto the end of the list, even if newer pages haven't loaded yet, so those pages' comments have to slot in before it.
+    mergeComments(loaded: Comment[], page: Comment[]): Comment[] {
+        const loadedIds = new Set(loaded.map(comment => comment.id));
+        return [...loaded, ...page.filter(comment => !loadedIds.has(comment.id))]
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+
     // The trigger updates the stored count while the UI appends the new comment immediately.
     // piece is set when the comment is about one specific piece of the post (see CommentPiece in types.ts). The rules check it against the post's real piece.
-    async addComment(postId: string, comment: string, userInfo: UserInfo, piece?: CommentPiece): Promise<Comment> {
-        const commentRef = doc(collection(db, "posts", postId, "comments")); // Auto-generated ID.
+    async addComment(postId: string, comment: string, userInfo: UserInfo, options: { piece?: CommentPiece; parentId?: string; replyTo?: Comment["replyTo"] } = {}): Promise<Comment> {
+        const { piece, parentId, replyTo } = options;
+        const commentRef = doc(commentCollection(postId, parentId)); // Auto-generated ID.
 
         const newComment: Comment = {
             id: commentRef.id,
@@ -240,7 +310,8 @@ export const postService = {
             comment,
             createdAt: new Date().toISOString(), // Local stand-in for the returned comment, same as createPost.
             likeCount: 0, // Comment likes live in the comment's own likes subcollection; the rules require this to start at 0.
-            ...(piece && { piece })
+            ...(piece && { piece }),
+            ...(replyTo && { replyTo })
         };
 
         // Saving the comment and cooldown together. The trigger recounts comments after the write.
@@ -251,14 +322,16 @@ export const postService = {
         return newComment;
     },
 
-    // Checks which of a post's comments a user has liked, in one query per page. Same collection-group query as getLikedPostIds, just with comment like paths (posts/{postId}/comments/{commentId}/likes/{uid}), which also keeps post likes out of the results.
-    async getLikedCommentIds(postId: string, commentIds: string[], userId: string): Promise<Set<string>> {
+    // Same idea as getLikedPostIds. Check the signed-in user's likes for a page of comments or replies in one query.
+    async getLikedCommentIds(postId: string, commentIds: string[], userId: string, parentId?: string): Promise<Set<string>> {
         if (commentIds.length === 0) return new Set();
 
+        // The same collection group includes post, comment and reply likes. The full paths narrow it down to this page.
+        const path = commentCollection(postId, parentId).path;
         const q = query(
             collectionGroup(db, "likes"),
             where("uid", "==", userId),
-            where(documentId(), "in", commentIds.map(commentId => `posts/${postId}/comments/${commentId}/likes/${userId}`))
+            where(documentId(), "in", commentIds.map(commentId => `${path}/${commentId}/likes/${userId}`))
         );
         const querySnapshot = await getDocs(q);
 
@@ -267,9 +340,9 @@ export const postService = {
     },
 
     // Toggles a like on a comment and returns the NEW liked state (true = now liked). Same atomic batch pattern as toggleLike: the like doc and the comment's likeCount move together, which is what the security rules require.
-    async toggleCommentLike(postId: string, commentId: string, userId: string): Promise<boolean> {
-        const commentRef = doc(db, "posts", postId, "comments", commentId);
-        const likeRef = doc(db, "posts", postId, "comments", commentId, "likes", userId);
+    async toggleCommentLike(postId: string, commentId: string, userId: string, parentId?: string): Promise<boolean> {
+        const commentRef = doc(commentCollection(postId, parentId), commentId);
+        const likeRef = doc(commentRef, "likes", userId);
 
         // Asking the server (not the cache) whether the like doc exists, so a stale UI can't double-like or double-unlike.
         const likeDoc = await getDoc(likeRef);
@@ -291,13 +364,13 @@ export const postService = {
     },
 
     // Edits a comment's text. The security rules only let the author do this and only let comment/editedAt change, so nothing else is sent. Returns an editedAt stamp so the UI can mark the comment as edited without refetching.
-    async editComment(postId: string, commentId: string, comment: string): Promise<string> {
-        await updateDoc(doc(db, "posts", postId, "comments", commentId), { comment, editedAt: serverTimestamp() });
+    async editComment(postId: string, commentId: string, comment: string, parentId?: string): Promise<string> {
+        await updateDoc(doc(commentCollection(postId, parentId), commentId), { comment, editedAt: serverTimestamp() });
         return new Date().toISOString(); // Local stand-in for the server's time; the UI only uses it to show "edited".
     },
 
-    // onCommentDeleted removes nested likes and recounts the remaining comments.
-    async deleteComment(postId: string, commentId: string): Promise<void> {
-        await deleteDoc(doc(db, "posts", postId, "comments", commentId));
+    // The deletion triggers remove descendants and recount the affected list.
+    async deleteComment(postId: string, commentId: string, parentId?: string): Promise<void> {
+        await deleteDoc(doc(commentCollection(postId, parentId), commentId));
     }
 };

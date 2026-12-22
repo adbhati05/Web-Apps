@@ -1,5 +1,5 @@
 // Shared helpers for copying a piece (PieceDetail) somewhere else: into the archive, into a fit, or onto a comment about a piece.
-import type { PieceDetail } from '../types';
+import type { ArchivedPiece, FitPiece, PieceDetail, Post } from '../types';
 
 // Makes the id for a new piece on a post (see PostPiece in src/types.ts). It only has to be unique among one post's pieces (8 at most), so 12 random letters/digits are plenty.
 // randomUUID's dashes are removed since the rules only accept letters and digits (isPieceId in firebase/firestore.rules).
@@ -19,4 +19,15 @@ export function copyPiece(piece: PieceDetail, hasDetails: boolean): PieceDetail 
         materials: piece.materials ?? '',
         dateAcquired: piece.dateAcquired ?? '',
     };
+}
+
+// Favorites are saved copies. Show the post's current name and details over them so an edit reaches the board without rewriting anyone's private docs.
+// Your own pieces have no post. If the post or the piece is gone, the saved copy is all that's left.
+export function getCurrentPiece<T extends ArchivedPiece | FitPiece>(piece: T, post?: Post | null): T {
+    // Both kinds of copy hold the favorite's postId_pieceId, which finds the right piece even after its position changes.
+    const favoriteId = 'archiveId' in piece ? piece.archiveId : piece.id;
+    const current = post?.pieces.find(({ id }) => id && `${post.id}_${id}` === favoriteId);
+    if (!post || !current) return piece;
+
+    return { ...piece, ...copyPiece(current, post.hasDetails), hasDetails: post.hasDetails };
 }

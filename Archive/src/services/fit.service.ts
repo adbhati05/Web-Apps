@@ -3,7 +3,17 @@
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
-import type { Fit, FitSection } from '../types';
+import type { ArchivedPiece, Fit, FitPiece, FitSection } from '../types';
+import { copyPiece } from '../utils/pieces';
+
+// Save the details as a fallback for when the post is gone. Until then the board shows the post's current details and photo.
+export const copyFitPiece = (piece: ArchivedPiece): FitPiece => ({
+    archiveId: piece.id,
+    ...copyPiece(piece, piece.hasDetails),
+    hasDetails: piece.hasDetails,
+    fromUsername: piece.fromUsername,
+    ...(piece.source === 'favorite' && piece.postId && { postId: piece.postId })
+});
 
 // The five parts of an outfit with the labels the fit form and fit cards show, in order from head to toe (accessories last).
 export const FIT_SECTIONS: { key: FitSection, label: string }[] = [

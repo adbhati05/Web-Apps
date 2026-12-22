@@ -1,5 +1,7 @@
 import './PieceItem.css';
-import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useState, useLayoutEffect, useRef } from 'react';
+import { useMenu } from '../utils/useMenu';
 import { BsChevronDown } from 'react-icons/bs';
 import type { PieceDetail } from '../types';
 
@@ -15,29 +17,73 @@ export interface PieceAction {
 interface PieceItemProps {
     piece: PieceDetail,
     hasDetails: boolean,
+    detailsDropdown?: boolean,
+    thumbnail?: React.ReactNode, // Only the Style Board links a piece back to the original photo.
     subtitle?: string, // A smaller line under the name, like who the piece is from in the archive.
     actions?: PieceAction[], // The menu options. Without any, the name is plain text instead of a button.
 }
 
-const PieceItem = ({ piece, hasDetails, subtitle, actions }: PieceItemProps) => {
+const PieceItem = ({ piece, hasDetails, detailsDropdown, thumbnail, subtitle, actions }: PieceItemProps) => {
 
-    const [menuOpen, setMenuOpen] = useState(false);
+    // The name opens the actions and the chevron opens the details. Either one can be used on its own.
+    const { menuOpen, closeMenu, triggerProps, menuContainer } = useMenu();
     const [expanded, setExpanded] = useState(false);
 
-    // A ref to the name button and its menu, used below to tell whether a click landed inside or outside the menu.
-    const menuRef = useRef<HTMLDivElement>(null);
+    // The archive is narrower than the details, so its dropdown sits outside the scrolling sidebar.
+    const headerRef = useRef<HTMLDivElement>(null);
+    const toggleRef = useRef<HTMLButtonElement>(null);
+    const detailsRef = useRef<HTMLUListElement>(null);
 
-    // Closes the menu when the user clicks anywhere outside it, same approach as the Comment and MessageBubble menus.
-    useEffect(() => {
-        if (!menuOpen) return;
+    // Position the archive dropdown before the browser paints it so it opens beside the right piece.
+    useLayoutEffect(() => {
+        const header = headerRef.current;
+        const list = detailsRef.current;
+        if (!detailsDropdown || !expanded || !header || !list) return;
 
-        const handleClickOutside = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+        // Line up the right edges. For a piece near the bottom, use the space above it instead.
+        const position = () => {
+            const row = header.getBoundingClientRect();
+            const gap = 5;
+            const below = window.innerHeight - row.bottom - gap;
+            const above = row.top - gap;
+            const openAbove = list.scrollHeight > below && above > below;
+
+            list.style.maxHeight = `${Math.max(0, (openAbove ? above : below) - gap)}px`;
+            list.style.top = `${openAbove ? row.top - gap - list.offsetHeight : row.bottom + gap}px`;
+            list.style.left = `${Math.max(gap, row.right - list.offsetWidth)}px`;
         };
 
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [menuOpen]);
+        // Scrolling through long materials is fine. Scrolling the archive closes the dropdown.
+        const closeOutside = (event: Event) => {
+            if (!list.contains(event.target as Node)) setExpanded(false);
+        };
+        const dismiss = (event: Event) => {
+            if (!toggleRef.current?.contains(event.target as Node)) closeOutside(event);
+        };
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setExpanded(false);
+        };
+
+        position();
+
+        // Recheck the position if the row changes size after the photo loads.
+        const observer = new ResizeObserver(position);
+        observer.observe(header);
+        window.addEventListener('resize', position);
+        document.addEventListener('scroll', closeOutside, true);
+        document.addEventListener('mousedown', dismiss);
+        document.addEventListener('focusin', dismiss);
+        document.addEventListener('keydown', handleEscape);
+
+        return () => {
+            observer.disconnect();
+            window.removeEventListener('resize', position);
+            document.removeEventListener('scroll', closeOutside, true);
+            document.removeEventListener('mousedown', dismiss);
+            document.removeEventListener('focusin', dismiss);
+            document.removeEventListener('keydown', handleEscape);
+        };
+    }, [detailsDropdown, expanded]);
 
     // Only the details that were actually filled in are listed. A piece that has details turned on but none filled in gets no chevron, since there'd be nothing to show.
     const details = hasDetails ? [
@@ -47,14 +93,24 @@ const PieceItem = ({ piece, hasDetails, subtitle, actions }: PieceItemProps) => 
         { label: 'Date Acquired', value: piece.dateAcquired },
     ].filter(({ value }) => !!value) : [];
 
+    // Posts and comments keep the same list inline under the piece.
+    const detailList = expanded && (
+        <ul ref={detailsRef} className={`piece-item-detail-list${detailsDropdown ? ' piece-details-dropdown' : ''}`}>
+            {details.map(({ label, value }) => (
+                <li key={label}><span>{label}</span><span>{value}</span></li>
+            ))}
+        </ul>
+    );
+
     const hasActions = !!actions && actions.length > 0;
 
     return (
         <div className={`piece-item${menuOpen ? ' piece-item-menu-open' : ''}`}>
-            <div className='piece-item-header'>
-                <div className='piece-item-name-container' ref={menuRef}>
+            <div className='piece-item-header' ref={headerRef}>
+                {thumbnail}
+                <div className='piece-item-name-container' {...menuContainer}>
                     {hasActions ? (
-                        <button className='piece-item-name-button' onClick={() => setMenuOpen(prev => !prev)} aria-haspopup="menu" aria-expanded={menuOpen}>
+                        <button className='piece-item-name-button' {...triggerProps}>
                             <span className='piece-item-name'>{piece.name}</span>
                             {subtitle && <span className='piece-item-subtitle'>{subtitle}</span>}
                         </button>
@@ -67,13 +123,13 @@ const PieceItem = ({ piece, hasDetails, subtitle, actions }: PieceItemProps) => 
 
                     {/* Each option closes the menu before running, so it never stays open over whatever the option opens (the post overlay, for instance). */}
                     {menuOpen && hasActions && (
-                        <div className='piece-item-menu' role="menu">
+                        <div className='piece-item-menu' role="menu" aria-label={piece.name}>
                             {actions!.map(({ label, onClick, danger }) => (
                                 <button
                                     key={label}
                                     role="menuitem"
                                     className={`piece-item-menu-item${danger ? ' piece-item-menu-item-danger' : ''}`}
-                                    onClick={() => { setMenuOpen(false); onClick(); }}
+                                    onClick={() => { closeMenu(); onClick(); }}
                                 >
                                     {label}
                                 </button>
@@ -84,6 +140,7 @@ const PieceItem = ({ piece, hasDetails, subtitle, actions }: PieceItemProps) => 
 
                 {details.length > 0 && (
                     <button
+                        ref={toggleRef}
                         className={`piece-item-expand-button${expanded ? ' piece-item-expand-button-open' : ''}`}
                         onClick={() => setExpanded(prev => !prev)}
                         aria-expanded={expanded}
@@ -94,13 +151,8 @@ const PieceItem = ({ piece, hasDetails, subtitle, actions }: PieceItemProps) => 
                 )}
             </div>
 
-            {expanded && (
-                <ul className='piece-item-detail-list'>
-                    {details.map(({ label, value }) => (
-                        <li key={label}><span>{label}</span><span>{value}</span></li>
-                    ))}
-                </ul>
-            )}
+            {/* Render the archive's details outside its scroll box so the sidebar won't cut off a wider dropdown. */}
+            {detailsDropdown && detailList ? createPortal(detailList, document.body) : detailList}
         </div>
     );
 };

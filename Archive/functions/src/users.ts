@@ -40,7 +40,8 @@ export const onUsernameChanged = onDocumentUpdated("users/{uid}", async event =>
     const db = getFirestore();
     const { uid } = event.params;
 
-    // Posts live at the root. Comments can belong to any post, so they need a collection group query.
+    // Posts live at the root. Comments and replies can belong to any post, so they need a collection group query.
     await updateAuthors(uid, db.collection("posts").where("uid", "==", uid));
     await updateAuthors(uid, db.collectionGroup("comments").where("uid", "==", uid));
+    await updateAuthors(uid, db.collectionGroup("replies").where("uid", "==", uid));
 });

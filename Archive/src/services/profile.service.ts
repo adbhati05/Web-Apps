@@ -10,8 +10,7 @@ import { docData } from '../utils/timestamps';
 // The fields on a user doc that its owner is allowed to edit. Everything else (username, createdAt, the counters) is frozen by the security rules, so the service doesn't accept them either.
 export type ProfileUpdate = Partial<Pick<UserInfo, 'displayName' | 'bio' | 'profilePicURL'>>;
 
-// The feed and the comment overlay look up the author of every post/comment, so without this the same person would be fetched over and over (every page of the feed reuses it).
-// Other users' edits won't show up until a reload (or a fresh fetch, see getProfileByUid), which is fine for pictures and names.
+// Live profile listeners also refresh the cache used by one-time lookups.
 const profileCache = new Map<string, UserInfo>();
 
 // The most profiles the cache holds. Scrolling a long feed keeps adding authors, so past this the oldest entries are dropped (a dropped profile is just fetched again if it's needed).
@@ -44,6 +43,7 @@ export const profileService = {
 
             // Keeping the cache in sync with the listener, so any author lookups elsewhere see the same values.
             if (userInfo) cacheProfile(userInfo);
+            else profileCache.delete(uid);
             onChange(userInfo);
         }, onError);
     },
@@ -56,6 +56,7 @@ export const profileService = {
 
         const profile = await authService.getUserInfo(uid);
         if (profile) cacheProfile(profile);
+        else profileCache.delete(uid);
         return profile;
     },
 
@@ -68,13 +69,15 @@ export const profileService = {
     },
 
     // Fetches several profiles at once and returns them keyed by UID (uid -> profile), used to show each post/comment author's picture and link.
-    // A failed lookup is logged and skipped rather than thrown, so one unreadable profile can't blank out the whole feed.
-    async getProfilesByUids(uids: string[]): Promise<Record<string, UserInfo>> {
+    // Follow lists request fresh profiles so a rename or deletion shows up when the list reopens.
+    async getProfilesByUids(uids: string[], fresh = false): Promise<Record<string, UserInfo>> {
         // new Set() drops duplicate UIDs, so someone with ten posts in the feed is only looked up once.
         const uniqueUids = [...new Set(uids)];
 
         const profiles = await Promise.all(
-            uniqueUids.map(uid => this.getProfileByUid(uid).catch(error => {
+            uniqueUids.map(uid => this.getProfileByUid(uid, fresh).catch(error => {
+                // A list can retry the page. The feed still shows the post if its author lookup fails.
+                if (fresh) throw error;
                 logError("Failed to load profile:", error, { uid });
                 return null;
             }))

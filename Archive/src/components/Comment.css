@@ -6,7 +6,6 @@
     gap: var(--space-md);
     width: 100%;
     padding: var(--space-md) var(--space-lg);
-    border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .comment-pfp {
@@ -36,6 +35,28 @@
     justify-content: space-between;
     gap: var(--space-sm);
     width: 100%;
+}
+
+/* Let the age wrap below a long username without pushing the actions offscreen. */
+.comment-byline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-sm);
+    min-width: 0;
+}
+
+.comment-age,
+.comment-meta,
+.comment-reply-button {
+    font-weight: normal;
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+}
+
+.comment-like-count,
+.comment-reply-button {
+    font-weight: bold;
 }
 
 .comment-username {
@@ -211,15 +232,33 @@
 }
 
 .comment-meta {
+    flex-wrap: wrap;
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: var(--space-xs);
-    font-size: var(--font-size-xs);
-    color: var(--color-text-muted);
-    /* Same token as the post date in PostOverlay.css, so both bits of secondary text stay in step. */
+    gap: var(--space-sm);
 }
 
-.comment-meta-divider {
-    opacity: 50%;
+.comment-reply-button {
+    height: var(--button-height-sm);
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.comment-reply-button:hover,
+.comment-reply-button:active {
+    text-decoration: none;
+}
+
+/* Responsive: fingers need more room than a cursor. Widen the tap area around both icons, and let it overlap the row's spacing so the comment stays the same height. */
+@media (hover: none) {
+    .comment-like-button,
+    .comment-menu-button {
+        justify-content: center;
+        width: var(--button-height-md);
+        height: var(--button-height-lg);
+        margin-block: calc((var(--button-height-sm) - var(--button-height-lg)) / 2);
+    }
 }

@@ -214,6 +214,7 @@ const Profile = () => {
           ) : (
             <div className="profile-content">
               <ProfileHeader
+                key={profile.uid}
                 profile={profile}
                 // postCount is the real total (the grid only holds the pages loaded so far). User docs from before postCount existed fall back to the loaded posts until they're backfilled.
                 postCount={profile.postCount ?? posts.length}

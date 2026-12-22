@@ -1,7 +1,8 @@
 import { useUserAuth } from '../auth/UserAuthContext';
 import './Comment.css';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
+import { useMenu } from '../utils/useMenu';
 import { Link } from 'react-router-dom';
 import { postService } from '../services/post.service';
 import { useAlert } from '../alerts/AlertContext';
@@ -13,13 +14,16 @@ import { logError } from '../utils/logger';
 
 // The Comment interface from types.ts is renamed to CommentData on import above, since this component already takes the name Comment.
 
-// This component is a single comment row inside the post overlay. PostOverlay handles fetching the list and adding/editing/removing comments; this handles one comment's own like state, its menu, and its edit mode.
-// Similar with posting, this is essentially a skeleton for a comment that PostOverlay fills in with the data it fetched and the callbacks it provides for editing/deleting.
+// Both levels use the same row. The list that owns it handles edits and deletions.
 interface CommentProps {
     postId: string,
+    // Set on replies so the like button writes under the right top-level comment.
+    parentId?: string,
+    replyToName?: string,
+    onReply: () => void,
     comment: CommentData,
-    author?: UserInfo, // The commenter's profile, looked up by PostOverlay. Optional for the same reason as PostCard's author prop.
-    initiallyLiked: boolean, // Whether the signed-in user already has a doc in this comment's likes subcollection (looked up by PostOverlay).
+    author?: UserInfo, // The profile lookup can fail, so we fall back to the username stored on the comment.
+    initiallyLiked: boolean, // Whether the signed-in user already has a doc in this comment's likes subcollection (looked up with the page).
     currentUserId?: string,
     canEdit: boolean, // True only for the comment's author, matching what the security rules permit.
     canDelete: boolean, // True when the signed-in user wrote this comment or owns the post, matching what the security rules permit.
@@ -49,7 +53,7 @@ const formatAge = (dateStr: string): string => {
     return 'Just now';
 };
 
-const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEdit, canDelete, onEdit, onDelete }: CommentProps) => {
+const Comment = ({ postId, parentId, replyToName, onReply, comment, author, initiallyLiked, currentUserId, canEdit, canDelete, onEdit, onDelete }: CommentProps) => {
 
     const [liked, setLiked] = useState(initiallyLiked);
 
@@ -59,27 +63,13 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
     // Older comments were written before likeCount existed, so fall back to 0 rather than rendering undefined.
     const [likeCount, setLikeCount] = useState(comment.likeCount ?? 0);
 
-    const [menuOpen, setMenuOpen] = useState(false);
+    // Keep a reference to this comment's menu button so saving or cancelling an edit takes you back to the right row.
+    const { menuOpen, closeMenu, triggerProps, menuContainer } = useMenu();
 
     // Edit mode keeps its own draft so cancelling throws the changes away without touching the real comment.
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(comment.comment);
     const [saving, setSaving] = useState(false);
-
-    // A ref to the menu's wrapper div, used below to tell whether a click landed inside or outside the menu.
-    const menuRef = useRef<HTMLDivElement>(null);
-
-    // Closes the menu when the user clicks anywhere outside it. The listener only exists while the menu is open (via the dependency array) and is removed by the cleanup, so it never runs when there's nothing to close.
-    useEffect(() => {
-        if (!menuOpen) return;
-
-        const handleClickOutside = (e: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [menuOpen]);
 
     // Same optimistic update as the post like button in PostCard: flip the UI right away, then reconcile with whatever the server says the new state actually is.
     const handleLike = async () => {
@@ -92,7 +82,7 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
         setLikeCount(prev => isLiked ? prev - 1 : prev + 1);
 
         try {
-            const nowLiked = await postService.toggleCommentLike(postId, comment.id, currentUserId);
+            const nowLiked = await postService.toggleCommentLike(postId, comment.id, currentUserId, parentId);
             if (nowLiked !== !isLiked) {
                 setLiked(nowLiked);
                 setLikeCount(prev => nowLiked ? prev + 1 : prev - 1);
@@ -110,10 +100,12 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
     const startEditing = () => {
         setDraft(comment.comment);
         setEditing(true);
-        setMenuOpen(false);
+        closeMenu();
     };
 
+    // Return to the same comment after its edit field disappears.
     const cancelEditing = () => {
+        triggerProps.ref.current?.focus();
         setEditing(false);
         setDraft(comment.comment);
     };
@@ -127,6 +119,7 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
         setSaving(true);
         try {
             await onEdit(comment.id, text);
+            triggerProps.ref.current?.focus();
             setEditing(false);
         } catch (error) {
             // Staying in edit mode on failure so the draft isn't lost.
@@ -151,30 +144,37 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
 
             <div className='comment-body'>
                 <div className='comment-header'>
-                    {author ? (
-                        <Link to={`/profile/${author.username}`} className='comment-username comment-username-link'>{author.username}</Link>
-                    ) : (
-                        <p className='comment-username'>{comment.username}</p>
-                    )}
+                    <div className='comment-byline'>
+                        {author ? (
+                            <Link to={`/profile/${author.username}`} className='comment-username comment-username-link'>{author.username}</Link>
+                        ) : (
+                            <span className='comment-username'>{comment.username}</span>
+                        )}
+                        <span className='comment-age'>
+                            {formatAge(comment.createdAt)}
+                            {comment.editedAt && ' (edited)'}
+                        </span>
+                    </div>
+
                     <div className='comment-actions'>
-                        <button className='comment-like-button' onClick={handleLike}>
+                        <button className='comment-like-button' aria-label="Like comment" aria-pressed={liked} onClick={handleLike}>
                             {liked ? <BsHeartFill className='comment-like-button-liked' /> : <BsHeart />}
                         </button>
 
                         {/* The menu only renders for people the rules would actually let do something, and each item inside it is gated the same way. */}
                         {/* For instance, the post owner can delete any comment, but can't edit any of them except their own. While commenters can edit AND delete their own comments, but not anyone else's. */}
                         {(canEdit || canDelete) && (
-                            <div className='comment-menu-container' ref={menuRef}>
-                                <button className='comment-menu-button' onClick={() => setMenuOpen(prev => !prev)}>
+                            <div className='comment-menu-container' {...menuContainer}>
+                                <button className='comment-menu-button' aria-label="Comment options" {...triggerProps}>
                                     <BsList />
                                 </button>
                                 {menuOpen && (
-                                    <div className='comment-menu'>
+                                    <div className='comment-menu' role="menu" aria-label="Comment options">
                                         {canEdit && (
-                                            <button className='comment-menu-item' onClick={startEditing}>Edit</button>
+                                            <button role="menuitem" className='comment-menu-item' onClick={startEditing}>Edit</button>
                                         )}
                                         {canDelete && (
-                                            <button className='comment-menu-item comment-menu-item-danger' onClick={() => { setMenuOpen(false); onDelete(comment.id); }}>Delete</button>
+                                            <button role="menuitem" className='comment-menu-item comment-menu-item-danger' onClick={() => { closeMenu(); onDelete(comment.id); }}>Delete</button>
                                         )}
                                     </div>
                                 )}
@@ -208,16 +208,17 @@ const Comment = ({ postId, comment, author, initiallyLiked, currentUserId, canEd
                         </div>
                     </div>
                 ) : (
-                    <p className='comment-text'>{comment.comment}</p>
+                    <p className='comment-text'>
+                        {/* The @username is looked up separately so editing the text doesn't change who the reply is for. */}
+                        {replyToName && <strong>@{replyToName} </strong>}
+                        {comment.comment}
+                    </p>
                 )}
 
-                {/* Age of the comment, an edited marker if it has one, and its like count, with dividers only appearing between items that are actually shown. */}
                 <div className='comment-meta'>
-                    <span>{formatAge(comment.createdAt)}</span>
-                    {comment.editedAt && <span className='comment-meta-divider'>|</span>}
-                    {comment.editedAt && <span>edited</span>}
-                    {likeCount > 0 && <span className='comment-meta-divider'>|</span>}
-                    {likeCount > 0 && <span>{likeCount} {likeCount === 1 ? 'like' : 'likes'}</span>}
+                    {likeCount > 0 && <span className='comment-like-count'>{likeCount} {likeCount === 1 ? 'like' : 'likes'}</span>}
+                    {likeCount > 0 && !editing && <span aria-hidden="true">|</span>}
+                    {!editing && <button className='comment-reply-button' onClick={onReply}>Reply</button>}
                 </div>
             </div>
         </div>

@@ -3,6 +3,7 @@ import { commitWithLimit } from './limits.service';
 // Unlike posts and profiles there's no cache here. Chats use onSnapshot listeners, which push every change (from either person) as it happens, so the listener itself is the source of truth.
 // NOTE: onSnapshot returns an unsubscribe function. Whatever component starts a listener has to call it in its useEffect cleanup, otherwise the listener keeps running (and billing reads) after the component is gone.
 import { collection, doc, getDoc, onSnapshot, query, where, orderBy, limitToLast, writeBatch, updateDoc, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { logError } from '../utils/logger';
 import { db } from '../firebase';
 import { docData } from '../utils/timestamps';
 import type { Chat, Message, MessageReply } from '../types';
@@ -24,14 +25,71 @@ export const chatService = {
     subscribeToChats(myUid: string, onChange: (chats: Chat[]) => void, onError: (error: Error) => void): () => void {
         const q = query(collection(db, "chats"), where("participantIds", "array-contains", myUid));
 
-        return onSnapshot(q, (snapshot) => {
-            // A newly created chat is ready for the list once its first preview arrives.
-            const chats = snapshot.docs.filter(doc => doc.get("lastMessage")).map(doc => ({ id: doc.id, ...docData(doc) } as Chat));
+        // Each chat ID maps to its last read time, the number of incoming messages since then and the function that stops its listener.
+        const counters = new Map<string, { receipt: string, count: number, stop: () => void }>();
+        let chats: Chat[] = [];
 
-            // ISO strings sort correctly as plain strings, so localeCompare is enough to order them by time.
+        // Share the same per-chat count with the sidebar badge and the conversation list.
+        const publish = () => onChange(chats.map(chat => ({
+            ...chat, unreadCount: counters.get(chat.id)?.count ?? 0
+        })));
+
+        const stopCounters = () => {
+            counters.forEach(counter => counter.stop());
+            counters.clear();
+        };
+
+        const unsubscribe = onSnapshot(q, snapshot => {
+            // The first message and its preview arrive separately. Wait for the preview before adding a new chat to the list.
+            chats = snapshot.docs.filter(doc => doc.get("lastMessage")).map(doc => ({ id: doc.id, ...docData(doc) } as Chat));
             chats.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-            onChange(chats);
-        }, onError);
+
+            // Keep existing listeners across sends. Retire them when the receipt changes or a chat disappears.
+            const pending = new Set<string>();
+            const receipts = new Map(snapshot.docs.map(doc => [doc.id, doc.get("lastRead")?.[myUid]]));
+            for (const chat of chats) {
+                const receipt = chat.lastRead[myUid] ?? '';
+                if (receipt >= chat.lastMessage.createdAt) continue;
+
+                pending.add(chat.id);
+                const previous = counters.get(chat.id);
+                if (previous?.receipt === receipt) continue;
+                previous?.stop();
+
+                // Query only the unread interval. Use the original Firestore timestamp to keep sub-millisecond precision.
+                const messages = collection(db, "chats", chat.id, "messages");
+                const after = receipts.get(chat.id);
+
+                // If you've never opened this chat, there's no starting timestamp yet. Your own sends are filtered out below.
+                const recent = after ? query(messages, where("createdAt", ">", after)) : messages;
+                const counter = { receipt, count: 0, stop: () => {} };
+                counters.set(chat.id, counter);
+
+                // An unsend can remove an older message without changing the chat preview.
+                counter.stop = onSnapshot(recent, result => {
+                    counter.count = result.docs.filter(message =>
+                        message.get("senderId") !== myUid && docData(message).createdAt > receipt
+                    ).length;
+                    publish();
+                }, error => logError("Couldn't count unread messages", error));
+            }
+
+            // A chat that's been read on another device drops out of pending, which clears its count here too.
+            for (const [id, counter] of counters) {
+                if (pending.has(id)) continue;
+                counter.stop();
+                counters.delete(id);
+            }
+            publish();
+        }, error => {
+            stopCounters();
+            onError(error);
+        });
+
+        return () => {
+            unsubscribe();
+            stopCounters();
+        };
     },
 
     // Listens to the latest messages in a chat (oldest first, so they render top to bottom) and calls onChange whenever one is added.

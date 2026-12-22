@@ -73,14 +73,19 @@
 }
 
 .fit-board-card:hover {
-    transform: scale(1.02);
+    transform: scale(var(--scale-card-hover));
 }
 
 .fit-board-card:active {
-    transform: scale(1.04);
+    transform: scale(var(--scale-card-active));
 }
 
 .fit-board-card-title {
+    padding: 0;
+    background: none;
+    border: none;
+    text-align: left;
+    color: inherit;
     font-size: var(--font-size-md);
     font-weight: bold;
     padding-bottom: var(--space-xs);
@@ -116,6 +121,21 @@
     overflow-wrap: anywhere;
 }
 
+/* Text-only sections keep their comma-separated names. Give each photo its own row. */
+.fit-board-card-section-pieces:not(:has(.piece-thumbnail)) .fit-board-piece + .fit-board-piece::before {
+    content: ', ';
+}
+
+.fit-board-card-section-pieces:has(.piece-thumbnail) .fit-board-piece {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
+.fit-board-card-section-pieces:has(.piece-thumbnail) .fit-board-piece + .fit-board-piece {
+    margin-top: var(--space-xs);
+}
+
 .fit-board-message {
     margin: 0;
     padding: var(--space-4xl) var(--space-lg);
@@ -136,8 +156,8 @@
     }
 }
 
-/* Responsive: at tablet the board drops to 2 columns so each square stays big enough to read. */
-@media (max-width: 768px) {
+/* Use two columns while the archive leaves too little room for three readable cards. */
+@media (max-width: 768px), (min-width: 901px) and (max-width: 1150px) {
     .fit-board-grid {
         grid-template-columns: repeat(2, 1fr);
         gap: var(--space-md);

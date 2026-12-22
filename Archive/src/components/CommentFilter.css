@@ -1,0 +1,76 @@
+/* The filter stays above the scrollable list. Its menu is bounded by the same panel. */
+.comment-filter {
+    flex-shrink: 0;
+    padding: var(--space-2xs) var(--space-lg);
+    border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.comment-filter-button,
+.comment-filter-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    background: none;
+    border: none;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+}
+
+.comment-filter-button {
+    height: var(--button-height-md);
+    max-width: 100%;
+    padding: 0;
+    font-weight: bold;
+}
+
+/* Only shorten the selected name on the button. The chevron stays visible at the end. */
+.comment-filter-button span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.comment-filter-button svg,
+.comment-filter-option svg {
+    flex-shrink: 0;
+}
+
+.comment-filter-button[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+.comment-filter-menu {
+    position: absolute;
+    z-index: 3;
+    left: var(--space-lg);
+    margin-top: var(--space-2xs);
+    width: min(280px, 100% - 2 * var(--space-lg));
+    max-height: calc(100% - var(--button-height-md) - var(--space-xl));
+    overflow-y: auto;
+    background-color: var(--color-bg);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+}
+
+/* Let long names wrap in the menu so similar pieces can still be distinguished. */
+.comment-filter-option {
+    width: 100%;
+    min-height: var(--button-height-md);
+    justify-content: space-between;
+    padding: var(--space-xs) var(--space-md);
+    border-radius: var(--radius-menu-item);
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.comment-filter-option:hover,
+.comment-filter-option[aria-checked="true"] {
+    background-color: var(--color-accent);
+}
+
+.comment-filter-option:focus-visible {
+    outline: var(--border-width) solid var(--color-border);
+    outline-offset: calc(-1 * var(--border-width));
+}

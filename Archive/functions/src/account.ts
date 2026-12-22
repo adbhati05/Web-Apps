@@ -124,9 +124,12 @@ export const deleteAccount = onCall({ enforceAppCheck: true, timeoutSeconds: 540
     // Searching across subcollections also finds activity on other users' posts.
     const authored = (name: string) => db.collectionGroup(name).where("uid", "==", uid);
 
-    // Post and comment deletion triggers clean up descendants and refresh comment counts.
+    // Deletion triggers clear descendants and recount surviving posts and threads.
     await removeAll(db.collection("posts").where("uid", "==", uid), ref => ref.delete());
     await removeAll(authored("comments"), ref => ref.delete());
+
+    // Replies can also be under someone else's comment, so deleting this user's own threads won't catch all of them.
+    await removeAll(authored("replies"), ref => ref.delete());
     await removeAll(authored("likes"), ref => removeCounted(ref, "likeCount"));
 
     // Removing entries where another user blocked the deleted account.
@@ -164,6 +167,10 @@ export const deleteAccount = onCall({ enforceAppCheck: true, timeoutSeconds: 540
 
         transaction.delete(profile);
     });
+
+    // Clear both sides after removing the profile so late activity can't recreate its inbox.
+    await removeAll(db.collectionGroup("notifications").where("actorId", "==", uid), ref => ref.delete());
+    await db.recursiveDelete(profile.collection("notifications"));
 
     // Leaving Auth until last lets the user sign in again if an earlier cleanup step fails.
     await getAuth().deleteUser(uid);

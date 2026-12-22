@@ -9,11 +9,11 @@
 
 /* The whole piece grows slightly when its name is hovered or clicked, same as the app's other buttons. :has() lets the piece react to its own name button, so the chevron keeps its own separate hover. */
 .piece-item:has(.piece-item-name-button:hover) {
-    transform: scale(1.02);
+    transform: scale(var(--scale-card-hover));
 }
 
 .piece-item:has(.piece-item-name-button:active) {
-    transform: scale(1.04);
+    transform: scale(var(--scale-card-active));
 }
 
 /* While the menu is open the piece sits above the pieces below it, so the menu isn't hidden underneath them. */
@@ -132,6 +132,32 @@
     gap: var(--space-md);
     font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
+}
+
+/* The archive dropdown can extend over the board without widening the sidebar. */
+.piece-details-dropdown {
+    position: fixed;
+    z-index: 900;
+    width: min(360px, calc(100vw - 2 * var(--space-md)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: var(--space-sm);
+    padding: var(--space-lg);
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+}
+
+/* Keep the detail label together and give longer values the rest of the row. */
+.piece-details-dropdown li span:first-child {
+    flex-shrink: 0;
+    font-weight: bold;
+}
+
+.piece-details-dropdown li span:last-child {
+    text-align: right;
 }
 
 /* Same dropdown as the comment and message menus, opening under the name. */

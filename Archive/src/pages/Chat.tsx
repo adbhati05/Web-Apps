@@ -4,7 +4,7 @@ import ChatList from "../components/ChatList";
 import ChatThread from "../components/ChatThread";
 import LoadingSpinner from "../components/LoadingSpinner";
 import { useState, useEffect } from "react";
-import { useParams, Navigate } from "react-router-dom";
+import { useParams, Navigate, useSearchParams } from "react-router-dom";
 import { useSignedInUser } from "../auth/UserAuthContext";
 import { chatService } from "../services/chat.service";
 import { followService } from "../services/follow.service";
@@ -23,6 +23,10 @@ const Chat = () => {
   const myUid = userInfo.uid;
 
   const { chats, chatsLoading, chatsError } = useChats();
+
+  // A message push supplies a chat ID. The usual /chat/:username link already has the name we need.
+  const [params] = useSearchParams();
+  const conversation = params.get("conversation");
 
   // UIDs of everyone you follow, used for the "start a chat" part of the list.
   const [followingUids, setFollowingUids] = useState<string[]>([]);
@@ -89,6 +93,16 @@ const Chat = () => {
       cancelled = true;
     };
   }, [username]);
+
+  // Resolve a browser or drawer link against this account's chats before opening the current username.
+  if (conversation && !chatsLoading) {
+    const chat = chats.find(item => item.id === conversation);
+    const other = chat?.participantIds.find(uid => uid !== myUid);
+
+    // The chat may have been deleted or the browser may now be signed into a different account.
+    if (!other) return <Navigate to="/chat" replace />;
+    if (profiles[other]) return <Navigate to={`/chat/${profiles[other].username}`} replace />;
+  }
 
   // You can't chat with yourself (the rules block it too), so /chat/<your own username> just goes back to the list.
   if (username && username.toLowerCase() === userInfo.username) {

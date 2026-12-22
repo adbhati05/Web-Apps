@@ -1,0 +1,34 @@
+/* The original outfit fills the square without stretching the photo. */
+.piece-thumbnail {
+    width: var(--button-height-lg);
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    padding: 0;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.piece-thumbnail img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Leave room for the name and details button in the narrow archive column. */
+.piece-item-header .piece-thumbnail {
+    margin: var(--space-xs) 0 var(--space-xs) var(--space-xs);
+}
+
+.piece-thumbnail + .piece-item-name-container .piece-item-name-button {
+    padding-inline: var(--space-xs);
+}
+
+/* Keep selected pieces and the rows inside saved fits compact. */
+.fit-form-chip .piece-thumbnail,
+.fit-board-card .piece-thumbnail {
+    width: var(--button-height-md);
+}

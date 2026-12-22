@@ -1,5 +1,4 @@
 import './ChatList.css';
-import { isUnread } from '../utils/useChats';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { Link } from 'react-router-dom';
 import LoadingSpinner from './LoadingSpinner';
@@ -38,7 +37,7 @@ const ChatList = ({ myUid, chats, followingUids, profiles, activeUid, loading, e
 
     // Renders one row of the list: picture, username, and (for existing chats) the latest message and its time.
     const renderRow = (profile: UserInfo, chat?: Chat) => {
-        const unread = chat && isUnread(chat, myUid);
+        const unread = (chat?.unreadCount ?? 0) > 0;
 
         // An unsent latest message has its text emptied on the preview (see chatService.unsendMessage), so the row says what happened instead.
         const mine = chat?.lastMessage.senderId === myUid;

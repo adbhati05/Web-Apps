@@ -19,7 +19,7 @@
     width: 80%;
     height: 90%;
     background-color: var(--color-surface);
-    border: var(--border-width) solid var(--color-border);
+    border: var(--border-width-thick) solid var(--color-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     overflow: hidden;
@@ -202,7 +202,8 @@
     gap: var(--space-md);
     width: 100%;
     padding: var(--space-md) var(--space-lg);
-    border-bottom: var(--border-width) solid var(--color-border);
+    flex-shrink: 0;
+    border-top: var(--border-width) solid var(--color-border);
 }
 
 /* The label for the piece a comment is about, inside the comment box before the text. Same accent color as the pieces themselves, so it's clear which piece it is.
@@ -339,6 +340,15 @@
     cursor: default;
 }
 
+/* The dropdown opens over the list without covering the composer. */
+.comment-browser {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
 /* flex: 1 makes this take whatever height the blocks above it left over, and min-height: 0 is what actually lets it scroll. */
 /* Without it a flex item refuses to shrink below its content, so the list would push the card taller instead of overflowing. */
 .comment-list-container {
@@ -404,6 +414,19 @@
 
     .image-container {
         display: none;
+    }
+
+    /* A Style Board thumbnail opens the whole outfit above the comments. */
+    .post-overlay-container.post-overlay-with-photo {
+        height: 92dvh;
+    }
+
+    .post-overlay-with-photo .image-container {
+        display: flex;
+        width: 100%;
+        height: clamp(0px, 40dvh, 100% - 260px);
+        flex-shrink: 0;
+        border-bottom: var(--border-width) solid var(--color-border);
     }
 
     .info-container {
@@ -472,16 +495,7 @@
         transform: scale(var(--scale-icon-md-active));
     }
 
-    .comment-list-container {
-        order: 2;
-    }
-
-    /* Changing the flex order keeps the composer at the bottom while the comment list uses and scrolls through the space above it. */
     .add-comment-container {
-        order: 3;
-        flex-shrink: 0;
-        border-top: var(--border-width) solid var(--color-border);
-        border-bottom: none;
         padding-bottom: max(var(--space-md), env(safe-area-inset-bottom));
     }
 }

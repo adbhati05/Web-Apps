@@ -31,6 +31,13 @@
     border-bottom-right-radius: 10px;
 }
 
+/* Leave room for the photo, name and chevron when both panes are visible. */
+@media (min-width: 901px) {
+    .style-board-right-side-bar {
+        min-width: 220px;
+    }
+}
+
 /* The Fits/Archive tabs. Hidden while both panes fit side by side, and shown below 900px (see the media query below). */
 .style-board-tabs {
     display: none;

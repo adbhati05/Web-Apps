@@ -1,19 +1,20 @@
+import { useLiveDocuments, useProfiles } from '../utils/useLiveDocuments';
 import { WriteLimitError } from '../services/limits.service';
 import './PostOverlay.css';
-import Comment from './Comment';
+import CommentFilter from './CommentFilter';
+import CommentThread, { type ReplyTarget } from './CommentThread';
 import LoadingSpinner from './LoadingSpinner';
 import PostMenu from './PostMenu';
-import { isModalOpen } from './Modal';
+import { useDialog } from '../utils/useDialog';
 import pfp_placeholder from '../assets/pfp_placeholder.png';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { postService, type PostCursor } from '../services/post.service';
-import { profileService } from '../services/profile.service';
 import { copyPiece } from '../utils/pieces';
 import { useSignedInUser, useUserAuth } from '../auth/UserAuthContext';
 import { useAlert } from '../alerts/AlertContext';
 import { BsChevronDown, BsHeart, BsXCircle, BsX } from 'react-icons/bs';
-import type { Post, Comment as CommentData, CommentPiece, UserInfo } from '../types';
+import type { Post, Comment as CommentData, CommentPiece } from '../types';
 import { COMMENT_MAX } from '../utils/limits';
 import { logError } from '../utils/logger';
 
@@ -25,40 +26,18 @@ const formatDate = (dateStr: string): string => {
     return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 };
 
-// Fetches one page of a post's comments plus what the Comment components need: whether the signed-in user has liked each one, and each commenter's profile.
-// Same idea as fetchFeedPage in PostFeed: it's used for the first page and every page after it, so each page only looks up its own comments.
-// The post's author is looked up alongside the commenters for the overlay's header (it comes out of the profile cache when the feed already fetched it).
-const fetchCommentPage = async (postId: string, postAuthorUid: string, uid: string, cursor?: PostCursor) => {
-    const page = await postService.getComments(postId, cursor);
-
-    // The like lookup and the profile lookups don't depend on each other, so they run concurrently, same as the feed.
-    const [likedIds, pageAuthors] = await Promise.all([
-        postService.getLikedCommentIds(postId, page.comments.map(comment => comment.id), uid),
-        profileService.getProfilesByUids([postAuthorUid, ...page.comments.map(comment => comment.uid)])
-    ]);
-
-    const likedFlags: Record<string, boolean> = {};
-    page.comments.forEach(comment => { likedFlags[comment.id] = likedIds.has(comment.id); });
-
-    return { ...page, likedFlags, pageAuthors };
-};
-
-// Adds a page of comments to the ones already shown, skipping any that are already there, and keeps the list oldest first.
-// The sort matters because a comment you post goes straight onto the end of the list, even if newer pages haven't loaded yet, so those pages' comments have to slot in before it.
-const mergeComments = (loaded: CommentData[], page: CommentData[]): CommentData[] => {
-    const loadedIds = new Set(loaded.map(comment => comment.id));
-    return [...loaded, ...page.filter(comment => !loadedIds.has(comment.id))]
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-};
-
 // initialPieceIndex is set when the overlay was opened from a piece's Comment option, so the comment box starts with that piece attached.
 interface PostOverlayProps {
     post: Post,
     onClose: () => void,
     initialPieceIndex?: number,
+    showMobilePhoto?: boolean, // The Style Board only shows a thumbnail before opening the post.
+    // Notifications can point to a specific comment, or a reply under it.
+    commentId?: string,
+    replyId?: string,
 }
 
-const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOverlayProps) => {
+const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex, showMobilePhoto, commentId, replyId }: PostOverlayProps) => {
 
     // The overlay keeps its own copy of the post, so an edit made from its menu shows up right away (the page that opened it still holds the old version until it's closed and reopened).
     const [post, setPost] = useState(initialPost);
@@ -69,15 +48,18 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     const { showAlert } = useAlert();
     const currentUserId = userInfo.uid;
 
+    // The first page of replies for the thread opened through Notifications, if any.
+    const [linkedReplies, setLinkedReplies] = useState<Awaited<ReturnType<typeof postService.fetchCommentPage>>>();
     const [comments, setComments] = useState<CommentData[]>([]);
 
-    // Which of the post's pieces the next comment is about (shown as a small label above the comment box with an X to remove it), or null for a regular comment.
-    // It's kept as the piece's id rather than its position, so an edit made from the overlay's menu (which can remove pieces and shift the rest) can't swap in a different piece.
-    // A piece saved before ids existed has none, so it can't be attached and the overlay just opens with a regular comment box.
-    const [attachedPieceId, setAttachedPieceId] = useState<string | null>(
-        initialPieceIndex !== undefined ? initialPost.pieces[initialPieceIndex]?.id ?? null : null
-    );
-    const attachedPiece = attachedPieceId !== null ? post.pieces.find(piece => piece.id === attachedPieceId) : undefined;
+    // Only Comment from a piece's menu starts a draft with that piece attached.
+    const initialPieceId = initialPieceIndex === undefined ? undefined : initialPost.pieces[initialPieceIndex]?.id;
+    const [pieceId, setPieceId] = useState(initialPieceId);
+    const [attachedPieceId, setAttachedPieceId] = useState(initialPieceId);
+    const attachedPiece = attachedPieceId ? post.pieces.find(piece => piece.id === attachedPieceId) : undefined;
+
+    // A notification pins its thread on entry only. Switching filters returns to normal page order.
+    const [focus, setFocus] = useState({ commentId, replyId });
 
     // The comment input, so clicking anywhere in the comment box (including on the piece label) puts the cursor in it.
     const commentInputRef = useRef<HTMLInputElement>(null);
@@ -86,9 +68,18 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     const [likedByMe, setLikedByMe] = useState<Record<string, boolean>>({});
 
     // The post author's and every commenter's profile (UID -> profile), for their pictures and profile links. Same idea as the authors lookup in PostFeed.
-    const [authors, setAuthors] = useState<Record<string, UserInfo>>({});
+    const authors = useProfiles([post.uid, ...comments.map(comment => comment.uid)]);
 
+    // Keep the original draft and any attached piece while the same input is used for a reply.
     const [newComment, setNewComment] = useState('');
+    const [reply, setReply] = useState<ReplyTarget>();
+    const [replyDraft, setReplyDraft] = useState('');
+    const showReply = useRef<(saved: CommentData) => void>(null);
+
+    // The mention is part of the input only. Firestore stores the target separately from the text.
+    const mention = reply ? `@${reply.username} ` : '';
+    const text = (reply ? replyDraft : newComment).trim();
+
     const [posting, setPosting] = useState(false);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
@@ -104,49 +95,90 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
     // The box at the end of the comment list. Scrolling near it loads the next page.
     const commentsEndRef = useRef<HTMLDivElement>(null);
 
-    // Fetching the first page of the post's comments, plus whether the signed-in user has liked each one and the commenters' profiles.
+    // Switching lists leaves the draft and its attachment alone.
+    const selectPiece = (id?: string) => {
+        if (pieceId === id) return;
+        setLoading(true);
+        setFocus({ commentId: undefined, replyId: undefined });
+        setPieceId(id);
+    };
+
+    // A later page can finish after switching away from a piece and back to it.
+    // A new request number distinguishes those visits even though their piece IDs match.
+    const requestId = useRef(0);
+
     useEffect(() => {
+        const request = ++requestId.current;
+
+        // The cursor and the Load more button belong to the previous list, even if both pieces have the same name.
+        setLoading(true);
+        setLoadError(false);
+        setLoadMore(false);
+        setLoadMoreFailed(false);
+        setHasMore(false);
+        setCursor(null);
+
         const fetchComments = async () => {
             try {
-                const page = await fetchCommentPage(post.id, post.uid, currentUserId);
+                // A reply link gives us both IDs up front, so its thread can load alongside the first page of comments.
+                const [page, thread] = await Promise.all([
+                    postService.fetchCommentPage(post.id, currentUserId, { pieceId, focusId: focus.commentId }),
+                    focus.commentId && focus.replyId
+                        ? postService.fetchCommentPage(post.id, currentUserId, { parentId: focus.commentId, focusId: focus.replyId })
+                        : undefined
+                ]);
+
+                if (request !== requestId.current) return;
+
+                // The linked row may have been deleted since the notification came in. Still show the rest of the post.
+                if (page.unavailable || thread?.unavailable) {
+                    showAlert("info", "That comment or reply is no longer available.");
+                }
+
+                // Only the matching CommentThread gets this page. The others fetch their replies when expanded.
+                setLinkedReplies(thread?.unavailable ? undefined : thread);
 
                 setComments(page.comments);
                 setLikedByMe(page.likedFlags);
-                setAuthors(page.pageAuthors);
                 setCursor(page.cursor);
                 setHasMore(page.hasMore);
             } catch (error) {
                 // Shown in place of the list, so a failed load no longer looks like a post with no comments.
+                if (request !== requestId.current) return;
                 logError("Failed to load comments:", error);
                 setLoadError(true);
+            } finally {
+                if (request === requestId.current) setLoading(false);
             }
-            setLoading(false);
         };
 
         fetchComments();
-    }, [post.id, post.uid, currentUserId]);
+        return () => { requestId.current = request + 1; };
+    }, [post.id, currentUserId, pieceId, focus, showAlert]);
 
     // Fetches the next page of comments and adds it to the list. Same guard and failure handling as loadMorePosts in the feed: a failure shows an alert and leaves the loaded comments (and the Load more button) in place.
     const loadMoreComments = useCallback(async () => {
-        if (loadMore || !hasMore || !cursor) return;
+        if (loading || loadMore || !hasMore || !cursor) return;
+        const request = requestId.current;
 
         setLoadMore(true);
         setLoadMoreFailed(false);
         try {
-            const page = await fetchCommentPage(post.id, post.uid, currentUserId, cursor);
+            const page = await postService.fetchCommentPage(post.id, currentUserId, { cursor, pieceId });
+            if (request !== requestId.current) return;
 
-            setComments(prev => mergeComments(prev, page.comments));
+            setComments(prev => postService.mergeComments(prev, page.comments));
             setLikedByMe(prev => ({ ...prev, ...page.likedFlags }));
-            setAuthors(prev => ({ ...prev, ...page.pageAuthors }));
             setCursor(page.cursor);
             setHasMore(page.hasMore);
         } catch (error) {
+            if (request !== requestId.current) return;
             logError("Failed to load more comments:", error);
             showAlert('error', "Couldn't load more comments. Try again.");
             setLoadMoreFailed(true);
         }
         setLoadMore(false);
-    }, [loadMore, hasMore, cursor, post.id, post.uid, currentUserId, showAlert]);
+    }, [loading, loadMore, hasMore, cursor, post.id, currentUserId, pieceId, showAlert]);
 
     // Loads the next page when the end of the comment list is within 200px of view, the same IntersectionObserver setup as the feed.
     // root is the comment list's own scroll box (.comment-list-container), since only the list scrolls inside the overlay.
@@ -154,8 +186,9 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
         const commentsEnd = commentsEndRef.current;
         if (!commentsEnd || !hasMore || loadMore || loadMoreFailed) return;
 
+        const request = requestId.current;
         const observer = new IntersectionObserver(([entry]) => {
-            if (!entry.isIntersecting) return;
+            if (!entry.isIntersecting || request !== requestId.current) return;
             observer.disconnect();
             loadMoreComments();
         }, { root: commentsEnd.closest('.comment-list-container'), rootMargin: '0px 0px 200px 0px' });
@@ -164,34 +197,53 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
         return () => observer.disconnect();
     }, [hasMore, loadMore, loadMoreFailed, loadMoreComments]);
 
-    // Closing on Escape, and locking the page behind the overlay so it can't scroll while the modal is open, this ensures a good user experience.
-    // The function returned at the end is the cleanup, which React runs when the overlay unmounts, so neither the listener nor the scroll lock outlives it.
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // When the Edit post or Delete post modal is open over the overlay, Escape belongs to that modal, so the overlay stays open.
-            if (e.key === 'Escape' && !isModalOpen()) onClose();
-        };
+    // Share Escape and Tab with the other dialogs so Edit post and Delete post can open on top of the comments.
+    const dialogRef = useDialog(onClose);
 
-        document.addEventListener('keydown', handleKeyDown);
-        document.body.style.overflow = 'hidden';
+    // Keep the Reply button handy so Escape can take the user back to the same comment.
+    const replyButton = useRef<Element | null>(null);
 
-        return () => {
-            document.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = '';
-        };
-    }, [onClose]);
+    // Move to the composer at the bottom of the post without touching the comment the user was already writing.
+    const startReply = (target: ReplyTarget) => {
+        if (posting || !requireVerification("reply to comments")) return;
+
+        replyButton.current = document.activeElement;
+        setReply(target);
+        commentInputRef.current?.focus();
+    };
+
+    const cancelReply = () => {
+        setReply(undefined);
+        setReplyDraft('');
+    };
+
+    // Removing the mention returns to the original comment instead of sending a reply to the wrong person.
+    const changeDraft = (value: string) => {
+        if (!reply) setNewComment(value);
+        else if (value.startsWith(mention)) setReplyDraft(value.slice(mention.length));
+        else cancelReply();
+    };
 
     const handleAddComment = async () => {
-        if (!requireVerification("comment")) return;
-
-        const text = newComment.trim();
-
-        // Guarding against empty comments and double submits from a fast second click.
-        if (!text || posting) return;
+        if (!text || posting || loading || loadError) return;
+        if (!requireVerification(reply ? "reply to comments" : "comment")) return;
 
         setPosting(true);
         try {
-            // addComment returns the new comment, so it can be appended straight to the list instead of refetching all of them.
+            if (reply) {
+                const saved = await postService.addComment(post.id, text, userInfo, {
+                    parentId: reply.parentId,
+                    replyTo: reply.replyTo
+                });
+
+                // Switching filters can hide the thread while the reply is being drafted.
+                if (showReply.current) showReply.current(saved);
+                else showAlert("info", "Reply posted. View it in All comments.");
+
+                cancelReply();
+                return;
+            }
+
             // A comment about a piece carries a copy of that piece, which the rules check against the post. It's shown above the comment the same way the piece looks on the post.
             const piece: CommentPiece | undefined = attachedPiece && {
                 pieceId: attachedPiece.id,
@@ -199,25 +251,28 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                 hasDetails: post.hasDetails
             };
 
-            const comment = await postService.addComment(post.id, text, userInfo, piece);
-            setComments(prev => [...prev, comment]);
+            const comment = await postService.addComment(post.id, text, userInfo, { piece });
 
-            // You're the author of the new comment, so your own profile goes straight into the lookup instead of fetching it.
-            setAuthors(prev => ({ ...prev, [userInfo.uid]: userInfo }));
+            // A general comment belongs in All comments, even when you're reading a piece's threads.
+            if (!pieceId || pieceId === piece?.pieceId) {
+                setComments(prev => [...prev, comment]);
+            } else {
+                showAlert("info", "Comment posted. View it in All comments.");
+            }
+
             setNewComment('');
-
-            // The piece only applies to the comment it was attached for, so the next one starts as a regular comment.
-            setAttachedPieceId(null);
+            setAttachedPieceId(undefined);
         } catch (error) {
             // The typed comment stays in the box, so it can just be posted again.
             if (error instanceof WriteLimitError) {
                 showAlert('warning', error.message);
             } else {
                 logError("Failed to add comment:", error);
-                showAlert("error", "Couldn't post your comment. Try again.");
+                showAlert("error", reply ? "Couldn't post your reply. Try again." : "Couldn't post your comment. Try again.");
             }
+        } finally {
+            setPosting(false);
         }
-        setPosting(false);
     };
 
     // Editing and deletion live here rather than in the Comment component, since it's this list that has to update afterwards.
@@ -231,23 +286,37 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
         try {
             await postService.deleteComment(post.id, commentId);
             setComments(prev => prev.filter(comment => comment.id !== commentId));
+            if (reply?.parentId === commentId) cancelReply();
         } catch (error) {
             logError("Failed to delete comment:", error);
             showAlert("error", "Couldn't delete that comment. Try again.");
         }
     };
 
+    // Removing the selected piece returns the list to All comments, including its old threads.
+    const handlePostUpdated = (updated: Post) => {
+        if (pieceId && !updated.pieces.some(piece => piece.id === pieceId)) selectPiece();
+        if (attachedPieceId && !updated.pieces.some(piece => piece.id === attachedPieceId)) setAttachedPieceId(undefined);
+        setPost(updated);
+    };
+
+    // Follow the piece by ID while the overlay is open. Close it if the owner deletes the post.
+    useLiveDocuments([post.id], postService.subscribeToPost, (_, updated) => {
+        if (updated) handlePostUpdated(updated);
+        else onClose();
+    });
+
     const postAuthor = authors[post.uid];
 
     // Your own post gets the Edit/Delete menu. An edit updates the overlay's copy of the post, and a delete closes the overlay, since there's no post left to show.
     const postMenu = currentUserId === post.uid
-        ? <PostMenu post={post} onUpdated={setPost} onDeleted={onClose} />
+        ? <PostMenu post={post} onUpdated={handlePostUpdated} onDeleted={onClose} />
         : null;
 
     return (
         // Clicking the backdrop closes the overlay. stopPropagation on the card keeps clicks inside it from bubbling up to the backdrop and closing it too.
         <div className='post-overlay-backdrop' onClick={onClose}>
-            <div className='post-overlay-container' role="dialog" aria-modal="true" aria-label={`Comments on ${post.username}'s post`} onClick={(e) => e.stopPropagation()}>
+            <div className={`post-overlay-container${showMobilePhoto ? ' post-overlay-with-photo' : ''}`} ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Comments on ${post.username}'s post`} onClick={(e) => e.stopPropagation()}>
                 <div className='image-container'>
                     <img src={post.imageURL} alt={post.caption} className='post-image' />
                 </div>
@@ -255,7 +324,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                 <div className='info-container'>
                     {/* This header only appears on smaller screens, where the overlay becomes a comments-only bottom sheet. */}
                     <div className='mobile-comments-header'>
-                        <button className='mobile-overlay-close-button' onClick={onClose} aria-label="Close comments">
+                        <button className='mobile-overlay-close-button' onClick={onClose} aria-label="Close comments" data-initial-focus>
                             <BsChevronDown />
                         </button>
                         <p>Comments</p>
@@ -278,7 +347,7 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                         )}
                         <div className='post-overlay-actions'>
                             {postMenu}
-                            <button className='overlay-close-button' onClick={onClose} aria-label="Close">
+                            <button className='overlay-close-button' onClick={onClose} aria-label="Close" data-initial-focus>
                                 <BsXCircle />
                             </button>
                         </div>
@@ -298,15 +367,64 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                         </div>
                     </div>
 
+                    {/* Remounting the scroll box starts each selection at the top without clearing the draft. */}
+                    <div className='comment-browser'>
+                        {/* The dropdown stays put while the comments underneath it scroll. */}
+                        <CommentFilter pieces={post.pieces} selectedId={pieceId} onSelect={selectPiece} disabled={posting} />
+
+                        <div className='comment-list-container' key={pieceId ?? 'all-comments'}>
+                            {loading ? (
+                                <LoadingSpinner size="sm" label="Loading comments..." />
+                            ) : loadError ? (
+                                <p className='comment-list-message'>Couldn't load comments.</p>
+                            ) : comments.length === 0 && !hasMore ? (
+                                // Only empty if there's nothing left to load either, same as the feed. If every loaded comment was deleted but more exist, the end box below loads the next page.
+                                <p className='comment-list-message'>{pieceId ? 'No comments on this piece yet.' : 'No comments yet.'}</p>
+                            ) : (
+                                <>
+                                    {comments.map((comment) => (
+                                        <CommentThread
+                                            key={comment.id}
+                                            ref={reply?.parentId === comment.id ? showReply : undefined}
+                                            onReply={startReply}
+                                            onReplyDeleted={(parentId, id) => {
+                                                if (reply?.parentId === parentId && reply.replyTo?.id === id) cancelReply();
+                                            }}
+                                            postId={post.id}
+                                            comment={comment}
+                                            initialReplies={comment.id === focus.commentId ? linkedReplies : undefined}
+                                            author={authors[comment.uid]}
+                                            initiallyLiked={likedByMe[comment.id] || false}
+                                            postOwnerId={post.uid}
+                                            onEdit={handleEditComment}
+                                            onDelete={handleDeleteComment}
+                                        />
+                                    ))}
+
+                                    {/* Only shown while there's another page, same as the feed's end box. The button is the fallback for when loading on scroll fails. */}
+                                    {hasMore && (
+                                        <div className='comment-list-end' ref={commentsEndRef}>
+                                            {loadMore ? (
+                                                <LoadingSpinner size="sm" label="Loading more comments..." />
+                                            ) : (
+                                                <button className='comment-list-load-more' onClick={loadMoreComments}>Load more comments</button>
+                                            )}
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    </div>
+
                     <div className='add-comment-container'>
                         {/* The visible comment box. It holds the piece the next comment is about (when there is one) and the text field side by side, so the piece's label sits inside the box, before the text.
                             Clicking anywhere in the box puts the cursor in the text field, so it behaves like one input. */}
                         <div className='add-comment-field' onClick={() => commentInputRef.current?.focus()}>
-                            {attachedPiece && (
+                            {!reply && attachedPiece && (
                                 <div className='add-comment-piece'>
                                     <span className='add-comment-piece-label'>{attachedPiece.name}</span>
                                     {/* stopPropagation keeps the X's click from also focusing the text field through the box's onClick. */}
-                                    <button className='add-comment-piece-remove' onClick={(e) => { e.stopPropagation(); setAttachedPieceId(null); }} aria-label="Remove piece">
+                                    <button className='add-comment-piece-remove' disabled={posting} onClick={(e) => { e.stopPropagation(); setAttachedPieceId(undefined); }} aria-label="Remove piece">
                                         <BsX />
                                     </button>
                                 </div>
@@ -315,60 +433,32 @@ const PostOverlay = ({ post: initialPost, onClose, initialPieceIndex }: PostOver
                                 ref={commentInputRef}
                                 className='add-comment-input'
                                 type="text"
+                                aria-label={reply ? `Reply to @${reply.username}` : "Add a comment"}
                                 placeholder={attachedPiece ? "Comment on this piece..." : "Add a comment..."}
-                                value={newComment}
-                                maxLength={COMMENT_MAX} // Same cap the rules enforce, so an over-long comment is stopped here instead of being rejected by the server.
-                                onChange={(e) => setNewComment(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter') handleAddComment(); }}
+                                value={reply ? mention + replyDraft : newComment}
+                                disabled={posting}
+                                maxLength={COMMENT_MAX + mention.length}
+                                onChange={e => changeDraft(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.nativeEvent.isComposing) return;
+                                    if (e.key === 'Enter') handleAddComment();
+
+                                    // Escape leaves the reply first, keeping the post open.
+                                    if (reply && e.key === 'Escape') {
+                                        e.stopPropagation();
+                                        cancelReply();
+                                        if (replyButton.current instanceof HTMLElement) replyButton.current.focus();
+                                    }
+                                }}
                             />
                         </div>
                         <button
                             className='add-comment-button'
                             onClick={handleAddComment}
-                            disabled={!newComment.trim() || posting}
+                            disabled={!text || posting || loading || loadError}
                         >
                             Post
                         </button>
-                    </div>
-
-                    {/* This is the only part of the panel that scrolls, the header and comment box above it stay put. */}
-                    <div className='comment-list-container'>
-                        {loading ? (
-                            <LoadingSpinner size="sm" label="Loading comments..." />
-                        ) : loadError ? (
-                            <p className='comment-list-message'>Couldn't load comments.</p>
-                        ) : comments.length === 0 && !hasMore ? (
-                            // Only empty if there's nothing left to load either, same as the feed. If every loaded comment was deleted but more exist, the end box below loads the next page.
-                            <p className='comment-list-message'>No comments yet.</p>
-                        ) : (
-                            <>
-                                {comments.map((comment) => (
-                                    <Comment
-                                        key={comment.id}
-                                        postId={post.id}
-                                        comment={comment}
-                                        author={authors[comment.uid]}
-                                        initiallyLiked={likedByMe[comment.id] || false}
-                                        currentUserId={currentUserId}
-                                        canEdit={currentUserId === comment.uid}
-                                        canDelete={currentUserId === comment.uid || currentUserId === post.uid}
-                                        onEdit={handleEditComment}
-                                        onDelete={handleDeleteComment}
-                                    />
-                                ))}
-
-                                {/* Only shown while there's another page, same as the feed's end box. The button is the fallback for when loading on scroll fails. */}
-                                {hasMore && (
-                                    <div className='comment-list-end' ref={commentsEndRef}>
-                                        {loadMore ? (
-                                            <LoadingSpinner size="sm" label="Loading more comments..." />
-                                        ) : (
-                                            <button className='comment-list-load-more' onClick={loadMoreComments}>Load more comments</button>
-                                        )}
-                                    </div>
-                                )}
-                            </>
-                        )}
                     </div>
                 </div>
             </div>

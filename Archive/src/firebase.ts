@@ -21,9 +21,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 // Start App Check before any service makes a request. Local builds use a registered debug token.
+// Without VITE_APPCHECK_DEBUG_TOKEN, every Chrome profile makes up its own token and Search rejects the unregistered ones.
 const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 if (siteKey) {
-    if (import.meta.env.DEV) Object.assign(self, { FIREBASE_APPCHECK_DEBUG_TOKEN: true });
+    if (import.meta.env.DEV) Object.assign(self, { FIREBASE_APPCHECK_DEBUG_TOKEN: import.meta.env.VITE_APPCHECK_DEBUG_TOKEN || true });
 
     initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(siteKey),

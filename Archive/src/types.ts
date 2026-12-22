@@ -47,7 +47,7 @@ export interface Post {
     updatedAt?: string;
     imageURL: string;
     likeCount: number; // Denormalized count of docs in the likes subcollection.
-    commentCount: number; // Denormalized count of docs in the comments subcollection.
+    commentCount: number; // Denormalized count of the comments and all of their replies. Triggers keep it up to date.
 }
 
 // This will represent each doc in a likes subcollection. The doc ID is the liker's UID, which is what lets the security rules enforce one like per user, toggling your own like only.
@@ -67,6 +67,8 @@ export interface Comment {
     createdAt: string;
     editedAt?: string; // Only set once the author edits the comment, which is what the UI uses to mark it as edited.
     likeCount: number; // Denormalized count of docs in this comment's own likes subcollection, same pattern as the post's counters above.
+    replyCount?: number; // Only top-level comments have a thread. Older comments start at zero.
+    replyTo?: { id: string; uid: string }; // A reply addressed to another reply in the same thread.
     piece?: CommentPiece; // Only set when the comment is about one specific piece of the post (picked with a piece's Comment option).
 }
 
@@ -111,7 +113,8 @@ export interface Chat {
     createdAt: string;
     updatedAt: string; // Bumped with every message (always equal to lastMessage.createdAt) so the list can be ordered by recent activity.
     lastMessage: MessagePreview; // The chat list waits for the trigger to populate this field.
-    lastRead: Record<string, string>; // Each participant's UID mapped to when they last opened the chat. Unread is just lastMessage.createdAt > lastRead[uid], and marking a chat read is one write instead of one per message. It also drives the "Seen" label under your last message.
+    lastRead: Record<string, string>; // Each participant's last read time also drives the "Seen" label.
+    unreadCount: number; // Derived locally from incoming messages since my last read, never stored on the chat.
 }
 
 // This will represent each doc in a chat's messages subcollection.
@@ -126,7 +129,7 @@ export interface Message {
 }
 
 // This will represent each doc in a user's archive (users/{uid}/archive/{pieceId}), the list of pieces in the right side bar of their style board.
-// A piece gets there two ways: favoriting it from someone's post (source "favorite"), or adding one of your own (source "own"). It's a copy of the piece rather than a link to the post, so the archive doesn't break if the post changes or is deleted.
+// A piece gets there two ways: favoriting it from someone's post (source "favorite"), or adding one of your own (source "own"). It's a copy of the piece, so the archive doesn't break if the post is deleted. While the post exists, the board shows its current name and details instead (getCurrentPiece in src/utils/pieces.ts).
 // A favorite's doc ID is postId_pieceId, which is what stops the same piece from being favorited twice. Your own pieces get an auto-generated ID.
 export interface ArchivedPiece extends PieceDetail {
     id: string; // The doc ID. Not stored as a field, it's filled in from the doc when reading.
@@ -144,6 +147,7 @@ export type FitSection = 'headwear' | 'tops' | 'bottoms' | 'footwear' | 'accesso
 
 // A piece inside a planned fit: a copy of the archived piece it was picked from, so removing that piece from the archive later doesn't change fits that already use it.
 export interface FitPiece extends PieceDetail {
+    postId?: string; // Favorites keep the original photo available even after removal from the archive.
     archiveId: string; // Which archived piece it was picked from, so the fit form can tell which pieces are already in a section.
     hasDetails: boolean;
     fromUsername: string;
@@ -162,4 +166,20 @@ export interface Fit {
 // Kept separate from UserInfo since other people can read a profile.
 export interface PrivateSettings {
     whoCanMessage: 'everyone' | 'following' | 'nobody';
+}
+
+// Missing switches default to on. Browser registration stays separate and device-specific.
+export type NotificationCategory = 'messages' | 'likes' | 'comments' | 'replies' | 'follows';
+export type NotificationPreferences = Record<NotificationCategory, boolean>;
+
+// Message alerts come from chat read receipts. Only social activity has its own inbox documents.
+export interface ActivityNotification {
+    id: string;
+    actorId: string;
+    type: 'postLike' | 'commentLike' | 'replyLike' | 'comment' | 'reply' | 'follow';
+    createdAt: string;
+    read: boolean;
+    postId?: string;
+    commentId?: string;
+    replyId?: string;
 }

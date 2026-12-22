@@ -84,7 +84,31 @@
     font-weight: bold;
 }
 
-/* The bell uses the same unread dot as the chat list. */
+/* Anchor the count to the speech bubble so hiding the label on mobile doesn't move it. */
+.sidebar-chat-icon {
+    position: relative;
+    display: inline-flex;
+}
+
+.sidebar-chat-count {
+    position: absolute;
+    bottom: calc(100% - var(--space-2xs));
+    right: calc(-1 * var(--space-xs));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--font-size-md);
+    height: var(--font-size-md);
+    padding: 0 var(--space-3xs);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-unread);
+    font-size: var(--font-size-xs);
+    font-weight: normal;
+    line-height: 1;
+}
+
+/* The bell only reflects unread social activity. */
 .left-side-bar-button[aria-expanded] {
     position: relative;
 }
@@ -122,7 +146,7 @@
 }
 
 .notification-drawer:not([inert]) .notification-panel {
-    transform: translateX(0);
+    transform: translate(0, 0);
     pointer-events: auto;
 }
 
@@ -132,7 +156,20 @@
     }
 }
 
-/* On phones, keep the icon row above the drawer and slide over the content below. */
+/* The header already has a divider, so only add one between date groups. */
+.notification-group + .notification-group {
+    margin-top: var(--space-lg);
+    padding-top: var(--space-md);
+    border-top: var(--border-width) solid var(--color-border);
+}
+
+.notification-period {
+    margin: 0 var(--space-sm) var(--space-xs);
+    font-size: var(--font-size-md);
+    font-weight: bold;
+}
+
+/* On phones, slide the drawer down from just below the icon row. */
 @media (max-width: 500px) {
     .navigation-sidebar {
         position: static;
@@ -159,6 +196,8 @@
     }
 
     .notification-panel {
+        transform: translateY(-100%);
+
         /* The mobile content has its own 10px corners without an outer frame. */
         border-radius: calc(var(--radius-md) - var(--border-width));
     }

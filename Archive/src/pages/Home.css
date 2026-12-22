@@ -12,6 +12,7 @@
 
 .home-right-side-bar {
     flex: 1;
+    min-width: 240px;
     height: 100%;
     overflow-y: auto;
     background-color: var(--color-surface);

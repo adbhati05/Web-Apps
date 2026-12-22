@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { Timestamp } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
-import { notifyRecipient } from "../src/chats";
+import { notifyRecipient } from "../src/push";
 import { db, stopEnv, waitOptions } from "./helpers";
 
 afterAll(stopEnv);
@@ -65,15 +65,15 @@ describe("chat previews", () => {
 
         try {
             // Checking that a missing token document skips delivery.
-            await notifyRecipient(uid);
+            await notifyRecipient(uid, { action: "message", chatId: "chat1" });
             expect(send).not.toHaveBeenCalled();
 
             // Registering both tokens in the same order as the mocked responses.
             await devices.set({ devices: ["current", "expired"] });
-            await notifyRecipient(uid);
+            await notifyRecipient(uid, { action: "message", chatId: "chat1" });
 
             // Checking the outgoing payload and confirming only the expired registration was removed.
-            expect(send).toHaveBeenCalledWith({ tokens: ["current", "expired"], data: { action: "message" } });
+            expect(send).toHaveBeenCalledWith({ tokens: ["current", "expired"], data: { action: "message", chatId: "chat1" } });
             expect((await devices.get()).get("devices")).toEqual(["current"]);
         } finally {
             // Restoring the Firebase Messaging method and removing the test registrations.

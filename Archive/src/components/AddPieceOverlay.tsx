@@ -61,6 +61,7 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
             <div className='add-piece-overlay-form'>
                 <div className='add-piece-overlay-field'>
                     <label htmlFor="add-piece-name" className='add-piece-overlay-label'>Piece name</label>
+                    {/* Have the modal start in the name field so the user can type as soon as it opens. */}
                     <input
                         id="add-piece-name"
                         className='add-piece-overlay-input'
@@ -68,7 +69,7 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
                         placeholder="e.g. Black denim jacket"
                         value={name}
                         maxLength={PIECE_FIELD_MAX}
-                        autoFocus
+                        data-initial-focus
                         onChange={(e) => setName(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }}
                     />

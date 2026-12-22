@@ -99,13 +99,13 @@ const ChatThread = ({ myUid, otherProfile, chat }: ChatThreadProps) => {
     // Until the server confirms a markRead, lastRead holds this device's estimate of the time, which can be behind the message's server time on a slow clock, so without this the effect below could fire again before the real value arrives.
     const markedReadFor = useRef<string | null>(null);
 
-    // Marks the chat as read while it's open, whenever the latest message is from the other person and newer than when you last read it.
+    // An older incoming message can still be unread after the latest message was unsent.
     // Because the chat doc is live, this also runs the moment a new message arrives in an already open chat.
     useEffect(() => {
         if (!chat) return;
-        const { lastMessage, lastRead } = chat;
+        const { lastMessage, unreadCount } = chat;
 
-        if (lastMessage.senderId !== myUid && (lastRead[myUid] ?? '') < lastMessage.createdAt && markedReadFor.current !== lastMessage.messageId) {
+        if (unreadCount > 0 && markedReadFor.current !== lastMessage.messageId) {
             markedReadFor.current = lastMessage.messageId;
             chatService.markRead(chat.id, myUid)
                 .catch((error) => {
@@ -219,8 +219,12 @@ const ChatThread = ({ myUid, otherProfile, chat }: ChatThreadProps) => {
 
     // Scrolls to a reply's original and makes it glow for a moment. Only works when the original is among the loaded messages.
     const handleQuoteClick = (messageId: string) => {
-        document.getElementById(`message-${messageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Check the current preference on each click in case it changed while the chat was open.
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.getElementById(`message-${messageId}`)?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
         setHighlightedId(messageId);
+
+        // A second quote can be clicked before the first timer runs out. Only clear the message this timer belongs to.
         setTimeout(() => setHighlightedId((current) => (current === messageId ? null : current)), HIGHLIGHT_MS);
     };
 

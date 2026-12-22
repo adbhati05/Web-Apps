@@ -1,0 +1,73 @@
+/* Keep the suggested accounts aligned with the left sidebar. */
+.home-accounts {
+    padding: var(--space-lg) clamp(var(--space-sm), 1.2vw, var(--space-xl));
+    container-type: inline-size;
+}
+
+.home-accounts h2 {
+    margin: 0 0 var(--space-lg);
+    font-size: var(--font-size-md);
+    font-weight: bold;
+}
+
+.suggested-accounts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xl);
+}
+
+/* Keep the Follow button on the right and shorten long names within the space left beside it. */
+.suggested-accounts .account-row-names {
+    min-width: 0;
+}
+
+.suggested-accounts .account-row-names > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Go by the width of the sidebar itself since the feed takes up most of the window. */
+@container (max-width: 250px) {
+    .suggested-accounts .account-row,
+    .suggested-accounts .account-row-profile {
+        gap: var(--space-sm);
+    }
+}
+
+/* Keep the full click height, but show just the label beside a suggested account. */
+.suggested-accounts .modal-button {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: bold;
+    text-decoration: none;
+}
+
+/* Skip the usual button press effect here. Only grow the label slightly when hovering with a mouse. */
+.suggested-accounts .modal-button:is(:hover, :active):not(:disabled) {
+    transform: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .suggested-accounts .modal-button {
+        transition: transform 150ms ease;
+    }
+
+    .suggested-accounts .modal-button:hover:not(:disabled) {
+        transform: scale(var(--scale-hover));
+    }
+}
+
+.suggestion-message {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    text-align: center;
+}
+
+.suggestion-message p {
+    margin: 0 0 var(--space-md);
+}

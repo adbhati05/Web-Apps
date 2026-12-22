@@ -1,3 +1,4 @@
+import type { RenderThumbnail } from './PieceThumbnail';
 import './FitBoard.css';
 import { BsPlusLg } from 'react-icons/bs';
 import LoadingSpinner from './LoadingSpinner';
@@ -7,6 +8,7 @@ import type { Fit } from '../types';
 // This component is the main part of the style board: a grid with a "Plan a fit" square in the top left (styled like the photo upload field) that starts planning a new fit, followed by every planned fit (oldest first, filling the rows left to right).
 // Each fit card shows its name (or "Fit #" plus its spot on the board when it doesn't have one) and its pieces grouped by part of the outfit. Clicking a card opens it for editing.
 interface FitBoardProps {
+    renderThumbnail: RenderThumbnail,
     fits: Fit[],
     loading: boolean,
     error: boolean,
@@ -14,7 +16,7 @@ interface FitBoardProps {
     onFitClick: (fit: Fit) => void,
 }
 
-const FitBoard = ({ fits, loading, error, onAddClick, onFitClick }: FitBoardProps) => {
+const FitBoard = ({ renderThumbnail, fits, loading, error, onAddClick, onFitClick }: FitBoardProps) => {
     if (loading) return <LoadingSpinner label="Loading your fits..." />;
     if (error) return <p className='fit-board-message'>Couldn't load your fits. Try reloading the page.</p>;
 
@@ -27,19 +29,31 @@ const FitBoard = ({ fits, loading, error, onAddClick, onFitClick }: FitBoardProp
             </div>
 
             {fits.map((fit, index) => (
-                <button key={fit.id} className='fit-board-card' onClick={() => onFitClick(fit)}>
-                    <span className='fit-board-card-title'>{getFitLabel(fit, index)}</span>
+                <div key={fit.id} className='fit-board-card' onClick={() => onFitClick(fit)}>
+                    {/* Keep the edit button separate from the thumbnail buttons inside each section. */}
+                    <button className='fit-board-card-title' onClick={e => {
+                        e.stopPropagation();
+                        onFitClick(fit);
+                    }}>{getFitLabel(fit, index)}</button>
 
                     {/* Only the parts of the outfit that have pieces are listed, each with its pieces' names. */}
                     <div className='fit-board-card-sections'>
                         {FIT_SECTIONS.filter(({ key }) => fit.sections[key]?.length).map(({ key, label }) => (
                             <div key={key} className='fit-board-card-section'>
                                 <span className='fit-board-card-section-label'>{label}</span>
-                                <span className='fit-board-card-section-pieces'>{fit.sections[key].map(piece => piece.name).join(', ')}</span>
+                                <div className='fit-board-card-section-pieces'>
+                                    {/* Only pieces with a source post get a photo. The saved name stays on the card either way. */}
+                                    {fit.sections[key].map((piece, i) => (
+                                        <span key={`${piece.archiveId}-${i}`} className='fit-board-piece'>
+                                            {renderThumbnail(piece)}
+                                            <span>{piece.name}</span>
+                                        </span>
+                                    ))}
+                                </div>
                             </div>
                         ))}
                     </div>
-                </button>
+                </div>
             ))}
         </div>
     );

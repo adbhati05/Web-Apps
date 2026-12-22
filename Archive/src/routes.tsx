@@ -3,6 +3,7 @@ import Login from "./pages/Login";
 import SignUp from "./pages/SignUp";
 import ConfirmEmail from "./pages/ConfirmEmail";
 import ResetPassword from "./pages/ResetPassword";
+import Search from "./pages/Search";
 import Home from "./pages/Home";
 import StyleBoard from "./pages/StyleBoard";
 import Post from "./pages/Post";
@@ -24,6 +25,11 @@ export const router = createBrowserRouter([
       {
         path: "/",
         element: <Home />,
+        errorElement: <Error />
+      },
+      {
+        path: "/search",
+        element: <Search />,
         errorElement: <Error />
       },
       {

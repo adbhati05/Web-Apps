@@ -1,7 +1,10 @@
 import "./LeftSideBar.css";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSignedInUser } from "../auth/UserAuthContext";
-import { isUnread, useChats } from "../utils/useChats";
+import { useChats } from "../utils/useChats";
+import { useNotificationPreferences } from "../utils/useNotificationPreferences";
+import { notificationService } from "../services/notification.service";
+import { logError } from "../utils/logger";
 import NotificationPanel from "./NotificationPanel";
 import { Link } from "react-router-dom";
 import {
@@ -19,8 +22,20 @@ const LeftSideBar = () => {
   const [open, setOpen] = useState(false);
   const bell = useRef<HTMLButtonElement>(null);
 
-  // The unread indicator works independently of browser notification permission.
-  const unread = chats.filter(chat => isUnread(chat, uid));
+  // The bell follows the activity switches. Chat counts unread messages across conversations, even with push turned off.
+  const { preferences, error } = useNotificationPreferences(uid);
+  const unreadMessages = chats.reduce((total, chat) => total + chat.unreadCount, 0);
+  const [unreadActivity, setUnreadActivity] = useState(false);
+
+  useEffect(() => {
+    if (!preferences) return;
+
+    // The sidebar only needs to know if there's a match. NotificationPanel fetches the actual rows when opened.
+    return notificationService.subscribeToUnread(uid, preferences, setUnreadActivity, error => {
+      logError("Couldn't load unread activity", error);
+      setUnreadActivity(false);
+    });
+  }, [uid, preferences]);
 
   return (
     <div className="navigation-sidebar">
@@ -46,8 +61,16 @@ const LeftSideBar = () => {
           <span className="left-side-bar-label">Profile</span>
         </Link>
         <hr className="left-side-bar-line" />
-        <Link to="/chat" className="left-side-bar-button" aria-label="Chat">
-          <BsChatFill className="left-side-bar-icon" />
+        <Link to="/chat" className="left-side-bar-button"
+          aria-label={unreadMessages ? `Chat, ${unreadMessages} unread ${unreadMessages === 1 ? 'message' : 'messages'}` : 'Chat'}>
+          <span className="left-side-bar-icon sidebar-chat-icon">
+            <BsChatFill />
+
+            {/* Keep the badge small on mobile. The link's accessible name still includes the full count. */}
+            {unreadMessages > 0 && (
+              <span className="sidebar-chat-count" aria-hidden="true">{unreadMessages > 99 ? '99+' : unreadMessages}</span>
+            )}
+          </span>
           <span className="left-side-bar-label">Chat</span>
         </Link>
         <hr className="left-side-bar-line" />
@@ -55,12 +78,12 @@ const LeftSideBar = () => {
           aria-expanded={open} aria-controls="notifications" onClick={() => setOpen(!open)}>
           <BsBellFill className="left-side-bar-icon" />
           <span className="left-side-bar-label">Notifications</span>
-          {unread.length > 0 && <span className="chat-list-unread-dot" aria-label="Unread messages" />}
+          {unreadActivity && <span className="chat-list-unread-dot" aria-label="Unread notifications" />}
         </button>
       </nav>
 
       {/* Keeping the panel outside the scrolling links lets it span the full sidebar height. */}
-      <NotificationPanel open={open} chats={unread} bell={bell} onClose={() => setOpen(false)} />
+      <NotificationPanel preferences={preferences} preferencesError={error} open={open} bell={bell} onClose={() => setOpen(false)} />
     </div>
   );
 };

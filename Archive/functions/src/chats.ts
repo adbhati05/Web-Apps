@@ -1,7 +1,6 @@
 import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } from "firebase-functions/v2/firestore";
-import { FieldValue, getFirestore, type QueryDocumentSnapshot, Timestamp } from "firebase-admin/firestore";
-import { getMessaging } from "firebase-admin/messaging";
-import * as logger from "firebase-functions/logger";
+import { getFirestore, type QueryDocumentSnapshot, Timestamp } from "firebase-admin/firestore";
+import { notifyRecipient } from "./push";
 
 // All three triggers listen to individual messages within a chat.
 const messages = "chats/{chatId}/messages/{messageId}";
@@ -52,33 +51,26 @@ const refreshPreview = async (snapshot: QueryDocumentSnapshot) => {
     });
 };
 
-// Send a generic alert so private chat text never appears on a lock screen.
-export const notifyRecipient = async (uid: string) => {
-    // Loading only the recipient's private browser registrations.
-    const ref = getFirestore().doc(`users/${uid}/private/tokens`);
-    const devices: unknown[] = (await ref.get()).get("devices") ?? [];
-    const tokens = devices.filter((value): value is string => typeof value === "string" && value.length > 0);
-
-    // Skipping delivery when no browser opted in or the Functions emulator is running.
-    if (!tokens.length || process.env.FUNCTIONS_EMULATOR === "true") return;
-
-    const result = await getMessaging().sendEachForMulticast({ tokens, data: { action: "message" } });
-
-    // FCM returns responses in token order. Only remove registrations confirmed as expired.
-    const expired = tokens.filter((_, index) =>
-        result.responses[index].error?.code === "messaging/registration-token-not-registered"
-    );
-
-    if (expired.length) await ref.update({ devices: FieldValue.arrayRemove(...expired) });
-    if (result.failureCount) logger.warn("Message notifications failed.", { count: result.failureCount });
-};
-
 // Updating the preview before sending a notification to the other participant.
 export const onMessageCreated = onDocumentCreated(messages, async event => {
     if (!event.data) return;
 
     const recipient = await refreshPreview(event.data);
-    if (recipient) await notifyRecipient(recipient);
+    if (!recipient) return;
+
+    // Muting message alerts leaves the chat preview and read receipts intact.
+    const db = getFirestore();
+    const sender = event.data.get("senderId");
+
+    // Either person could have blocked the other between the message being sent and the trigger running.
+    const [settings, incoming, outgoing] = await db.getAll(
+        db.doc(`users/${recipient}/private/settings`),
+        db.doc(`users/${recipient}/blocked/${sender}`),
+        db.doc(`users/${sender}/blocked/${recipient}`)
+    );
+
+    if (settings.get("notifications.messages") === false || incoming.exists || outgoing.exists) return;
+    await notifyRecipient(recipient, { action: "message", chatId: event.params.chatId });
 });
 
 // Refreshing edited text without sending a second notification.

@@ -50,6 +50,7 @@
   ],
   "hosting": {
     "public": "dist",
+    "predeploy": ["node info/check-hosting.mjs"],
     "ignore": [
       "firebase.json",
       "**/.*",

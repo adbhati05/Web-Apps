@@ -9,7 +9,3 @@ export interface ChatState {
 }
 
 export const useChats = () => useOutletContext<ChatState>();
-
-// The bell and the chat list use the same read receipt. Unsent messages leave no alert.
-export const isUnread = ({ lastMessage, lastRead }: Chat, uid: string) =>
-    !lastMessage.unsent && lastMessage.senderId !== uid && (lastRead[uid] ?? '') < lastMessage.createdAt;

@@ -1,5 +1,5 @@
 import { onDocumentCreated, onDocumentDeleted } from "firebase-functions/v2/firestore";
-import { getFirestore } from "firebase-admin/firestore";
+import { AggregateField, getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import * as logger from "firebase-functions/logger";
 
@@ -123,32 +123,65 @@ export const onPostDeleted = onDocumentDeleted(
     }
 );
 
-// Recounting inside a transaction keeps duplicate and out-of-order events harmless.
-const refreshCommentCount = async (postId: string) => {
+// Refreshing the totals after a comment or reply is added or deleted. The backfill script passes only the post.
+// commentCount covers the whole conversation. Each comment's replyCount covers just its own thread.
+export const refreshCounts = async (postId: string, commentId?: string) => {
     const db = getFirestore();
     const post = db.collection("posts").doc(postId);
+    const comments = post.collection("comments");
+    const comment = commentId ? comments.doc(commentId) : null;
 
     await db.runTransaction(async transaction => {
-        // Skipping the recount when the post itself was deleted.
+        // Never recreate a post or comment after a cascading deletion.
         if (!(await transaction.get(post)).exists) return;
+        const thread = comment && await transaction.get(comment);
+        if (thread && !thread.exists) return;
 
-        // Counting the remaining documents instead of applying a second increment on retries.
-        const count = await transaction.get(post.collection("comments").count());
-        transaction.update(post, { commentCount: count.data().count });
+        // Counting the remaining docs lets us use the current total even if Firebase delivers the same event twice.
+        // Keep these separate. Combining them would skip older comments that have no replyCount.
+        const topLevel = (await transaction.get(comments.count())).data().count;
+        const replyTotal = await transaction.get(comments.aggregate({ replies: AggregateField.sum("replyCount") }));
+        let commentCount = topLevel + replyTotal.data().replies;
+
+        // The sum still includes this thread's old count. Swap in the new one before saving both together.
+        if (comment && thread) {
+            const replyCount = (await transaction.get(comment.collection("replies").count())).data().count;
+            commentCount += replyCount - (thread.get("replyCount") ?? 0);
+            transaction.update(comment, { replyCount });
+        }
+
+        transaction.update(post, { commentCount });
     });
 };
 
 const comments = "posts/{postId}/comments/{commentId}";
+const replies = comments + "/replies/{replyId}";
 
-// Refreshing the post's comment count after a new comment reaches Firestore.
+// Refreshing the post's total after a new comment reaches Firestore.
 export const onCommentCreated = onDocumentCreated(comments, event =>
-    refreshCommentCount(event.params.postId)
+    refreshCounts(event.params.postId)
 );
 
-// Removing nested likes before updating the surviving post.
+// Firestore leaves subcollections behind. Removing the thread also clears its replies' likes.
 export const onCommentDeleted = onDocumentDeleted(comments, async event => {
-    // A comment's likes survive deletion of their parent document.
+    const comment = event.data?.ref;
+    if (comment) {
+        await getFirestore().recursiveDelete(comment.collection("likes"));
+        await getFirestore().recursiveDelete(comment.collection("replies"));
+    }
+
+    // Its replies leave the total along with it.
+    await refreshCounts(event.params.postId);
+});
+
+// A reply changes its own thread's count and the post's total.
+export const onReplyCreated = onDocumentCreated(replies, event =>
+    refreshCounts(event.params.postId, event.params.commentId)
+);
+
+export const onReplyDeleted = onDocumentDeleted(replies, async event => {
+    // Deleting a single reply leaves the rest of the thread intact. Only its own likes need to go.
     if (event.data) await getFirestore().recursiveDelete(event.data.ref.collection("likes"));
 
-    await refreshCommentCount(event.params.postId);
+    await refreshCounts(event.params.postId, event.params.commentId);
 });
