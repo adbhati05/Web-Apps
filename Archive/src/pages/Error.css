@@ -75,7 +75,6 @@
 
 .error-button:active {
     transform: scale(var(--scale-active));
-    font-weight: bold;
 }
 
 /* Responsive: on mobile the padding tightens and the code shrinks. */

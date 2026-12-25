@@ -1,12 +1,11 @@
 import "./UploadPhotoField.css";
-import { BsCloudArrowUpFill, BsXCircle } from "react-icons/bs";
+import { BsImage } from "react-icons/bs";
 import { useRef } from "react";
-
-// TO-DO: Figure out why the user needs to upload the image twice for it to show up in the preview and fix it.
+import { PHOTO_MAX_MB } from "../utils/limits";
 
 // These props will be used to pass data from the this component to the parent component leveraging it (PostDescription).
 interface UploadPhotoFieldProps {
-  imagePreview: string | null; // The current image preview, contains the data URL of the image.
+  imagePreview: string | null; // The current image preview, a temporary URL for the picked file (the Post page releases it).
   onImageChange: (previewUrl: string | null) => void; // A callback function that's used to update the image preview in the parent component.
   onRemoveImage: () => void; // A callback function that's used to remove the image preview in the parent component.
   onError: (error: string | null) => void; // A callback function that's used to update the error message in the parent component.
@@ -21,25 +20,22 @@ const UploadPhotoField = ({
   // Setting up a ref to hold the file input element.
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // This function is called when the user selects a file, it checks if the file is less than 5MB and then reads the file as a data URL and passes it to the parent component.
+  // This function is called when the user selects a file. It checks the file's size, then passes a temporary URL for it to the parent component.
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     // Extracting the file from the event.
     const file = e.target.files?.[0];
+
+    // Clearing the input right away so picking the same file again (after removing it, for instance) still fires onChange.
+    e.target.value = "";
     if (file) {
       // Reported through onError, which the Post page shows as an alert.
-      if (file.size > 5 * 1024 * 1024) {
-        onError("That photo is too large (max 5MB).");
+      if (file.size > PHOTO_MAX_MB * 1024 * 1024) {
+        onError(`That photo is too large (max ${PHOTO_MAX_MB}MB).`);
         return;
       }
 
-      // Creating a new FileReader object to read the file as a data URL.
-      const reader = new FileReader();
-
-      // Using loadend to ensure the file is fully read.
-      reader.onloadend = () => {
-        onImageChange(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      // An object URL points at the file instead of copying all of it into a string, which matters for large phone photos.
+      onImageChange(URL.createObjectURL(file));
       onError(null);
     }
   };
@@ -50,42 +46,40 @@ const UploadPhotoField = ({
 
   return (
     <div className="upload-photo-container">
-      <div className="upload-photo-field" onClick={handleClick}>
-        <input
-          ref={fileInputRef}
-          className="upload-photo-input"
-          type="file"
-          id="photo-upload"
-          accept="image/*"
-          onChange={handleFileChange} // Calling the handleFileChange function when the user selects a file.
-          style={{ display: "none" }}
-        />
-        {imagePreview ? (
-          <>
-            <img src={imagePreview} alt="Preview" className="image-preview" />
-            <button
-              className="remove-photo-button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemoveImage();
-                if (fileInputRef.current) fileInputRef.current.value = "";
-              }}
-            >
-              <BsXCircle />
+      {/* The input sits outside the field. handleClick clicks it, and inside the field that click would bubble back up and run handleClick again. */}
+      <input
+        ref={fileInputRef}
+        className="upload-photo-input"
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange} // Calling the handleFileChange function when the user selects a file.
+        style={{ display: "none" }}
+      />
+      {imagePreview ? (
+        <>
+          {/* The whole photo shows, the same as when the post is opened. Replace opens the same picker, and backing out of it keeps the current photo. */}
+          <img src={imagePreview} alt="Preview" className="image-preview" />
+          <div className="photo-actions">
+            <button type="button" className="photo-action-button" onClick={handleClick}>
+              Replace
             </button>
-          </>
-        ) : (
-          <>
-            <BsCloudArrowUpFill className="upload-photo-icon" />
-            <label htmlFor="photo-upload" className="upload-photo-label">
-              Choose Photo
-            </label>
-            <p className="upload-photo-instruction">
-              Max file size: 5MB | Accepted formats: JPEG, PNG
-            </p>
-          </>
-        )}
-      </div>
+            <button type="button" className="photo-action-button" onClick={onRemoveImage}>
+              Remove
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="upload-photo-field" onClick={handleClick}>
+          <BsImage className="upload-photo-icon" />
+          {/* A real button so the keyboard can reach it. It has no onClick of its own, since its click bubbles up to the field and opens the picker once. */}
+          <button type="button" className="upload-photo-label">
+            Choose Photo
+          </button>
+          <p className="upload-photo-instruction">
+            Max file size: {PHOTO_MAX_MB}MB | Accepted formats: JPEG, PNG
+          </p>
+        </div>
+      )}
     </div>
   );
 };

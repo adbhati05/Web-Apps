@@ -22,7 +22,7 @@ const FitBoard = ({ renderThumbnail, fits, loading, error, onAddClick, onFitClic
 
     return (
         <div className='fit-board-grid'>
-            {/* Laid out exactly like the photo upload field on the Post page: a dashed gray square with a big static icon, and an oval button under it. Only the button is clickable. */}
+            {/* Laid out exactly like the photo upload field on the Post page: a dashed square with a big static icon, and an oval button under it. Only the button is clickable. */}
             <div className='fit-board-add-field'>
                 <BsPlusLg className='fit-board-add-icon' aria-hidden="true" />
                 <button className='fit-board-add-button' onClick={onAddClick}>Plan a fit</button>

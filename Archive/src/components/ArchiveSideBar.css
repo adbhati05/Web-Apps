@@ -14,25 +14,19 @@
     padding: var(--space-xl) var(--space-xs) var(--space-2xs);
 }
 
-/* The Add piece button stretches across the side bar at the large button height (same as the post form's Add Piece button), in the accent color like the app's other primary buttons. */
+/* The same dashed button as "Add a piece" on the Post page (see PostFields.css), stretched across the side bar. */
 .archive-side-bar-add-button {
     height: var(--button-height-lg);
     display: flex;
-    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: var(--space-3xs);
-    background-color: var(--color-accent);
+    gap: var(--space-sm);
+    background-color: transparent;
     font-size: var(--font-size-md);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-button-lg);
+    border: var(--border-width) dashed var(--color-border);
+    border-radius: var(--radius-md);
     color: var(--color-text);
     cursor: pointer;
-}
-
-.archive-side-bar-add-button svg {
-    width: 24px;
-    height: 24px;
 }
 
 .archive-side-bar-add-button:hover {

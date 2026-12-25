@@ -128,7 +128,6 @@
 
 .sign-in-button:active:not(:disabled) {
     transform: scale(var(--scale-active));
-    font-weight: bold;
 }
 
 /* Dimmed while the request is in flight, same treatment as every other disabled button in the app. */

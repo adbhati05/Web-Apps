@@ -1,251 +1,82 @@
+/* The form side of the Post page: the fields scroll, and the Post bar below them doesn't. */
 .post-description-container {
     display: flex;
     flex-direction: column;
-    align-items: self-start;
-    justify-content: center;
-    width: 70%;
-    flex-shrink: 0;
-    /* Prevents shrinking of items in post container (which is a flex container). */
+    min-width: 0;
+    height: 100%;
     background-color: var(--color-surface);
 }
 
-.post-description-label {
-    font-size: var(--font-size-lg);
-    font-weight: bold;
-    margin-bottom: var(--space-xs);
-}
-
-.post-caption-input {
-    font-size: var(--font-size-md);
-    height: 125px;
-    width: 100%;
-    resize: none;
-    overflow: auto;
-    background-color: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    padding: 8px 12px;
-}
-
-.post-caption-input:focus {
-    outline: none;
-    /* Removes the default focus outline for a cleaner look. */
-}
-
-.add-piece-container {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-xl);
-    margin-top: var(--space-3xl);
-    margin-bottom: var(--space-xl);
-    width: 100%;
-}
-
-.add-piece-button {
-    height: var(--button-height-lg);
-    background-color: var(--color-accent);
-    font-size: var(--font-size-lg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-button-lg);
-    color: var(--color-text);
-    padding-left: var(--space-2xl);
-    padding-right: var(--space-2xl);
-    white-space: nowrap;
-    flex-shrink: 0;
-    /* Keeps the label on one line and stops the flex row from squeezing the button narrower than its own text. */
-}
-
-.add-piece-button:hover {
-    transform: scale(var(--scale-hover));
-}
-
-.add-piece-button:active {
-    transform: scale(var(--scale-active));
-    font-weight: bold;
-}
-
-.piece-container {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    width: 100%;
-    margin-top: var(--space-md);
-    margin-bottom: var(--space-md);
-}
-
-.piece-input-container {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    width: 100%;
-    gap: var(--space-md);
-}
-
-.piece-input-field {
-    font-size: var(--font-size-md);
-    height: var(--input-height);
+.post-description-fields {
     flex: 1;
-    padding: 8px 12px;
-    background-color: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-sm);
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-xl);
 }
 
-.details-container {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-md);
-    width: 60%;
-    margin-top: var(--space-md);
-    margin-left: var(--space-2xl);
-    background-color: var(--color-surface);
+.post-status {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
 }
 
-.detail-input-container {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    flex: 1;
-}
-
-.detail-input-field {
-    font-size: var(--font-size-xs);
-    height: 32px;
-    width: 100%;
-    padding: 6px 10px;
-    background-color: var(--color-bg);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: 6px;
-}
-
-/* Matching the caption field above, which already drops its focus ring, so nothing on this form picks up the browser's default blue outline. */
-.piece-input-field:focus,
-.detail-input-field:focus {
-    outline: none;
-}
-
-/* When a value is picked from the browser's saved-input dropdown the field gets tinted (light blue in Chrome, yellow in Firefox) and background-color is ignored on those pseudo-classes. */
-/* A large inset shadow is the only way to paint over that tint, and text-fill-color keeps the text from being recolored with it. */
-.piece-input-field:-webkit-autofill,
-.piece-input-field:-webkit-autofill:hover,
-.piece-input-field:-webkit-autofill:focus,
-.detail-input-field:-webkit-autofill,
-.detail-input-field:-webkit-autofill:hover,
-.detail-input-field:-webkit-autofill:focus,
-.post-caption-input:-webkit-autofill {
-    -webkit-box-shadow: 0 0 0 1000px var(--color-bg) inset;
-    box-shadow: 0 0 0 1000px var(--color-bg) inset;
-    -webkit-text-fill-color: var(--color-text);
-}
-
-/* Same override written with the standard pseudo-class, kept in its own rule set since a browser that doesn't know one selector throws out the whole list. */
-.piece-input-field:autofill,
-.detail-input-field:autofill,
-.post-caption-input:autofill {
-    box-shadow: 0 0 0 1000px var(--color-bg) inset;
-}
-
-/* This one is the icon itself (BsDashCircle with an onClick), not a <button>, so the height goes straight on the svg. */
-.remove-piece-button {
-    height: var(--button-height-md);
-    width: var(--button-height-md);
-    color: var(--color-danger);
-}
-
-.remove-piece-button:hover {
-    transform: scale(var(--scale-icon-lg-hover));
-}
-
-.remove-piece-button:active {
-    transform: scale(var(--scale-icon-lg-active));
-}
-
-.details-label {
-    font-size: var(--font-size-md);
-    font-weight: bold;
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    cursor: pointer;
-    user-select: none;
-}
-
-.details-label svg {
-    width: 25px;
-    height: 25px;
-    color: var(--color-border);
-}
-
+/* The Post bar, below the scrolling fields. */
 .create-post-button-container {
+    flex-shrink: 0;
     display: flex;
-    flex-direction: row;
     align-items: center;
-    justify-content: center;
-    width: 100%;
-    margin-top: var(--space-xl);
-    gap: var(--space-xl);
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-xl);
+    background-color: var(--color-surface);
+    border-top: var(--border-width) solid var(--color-border);
 }
 
 .create-post-button {
     height: var(--button-height-lg);
+    flex-shrink: 0;
+    padding: 0 var(--space-3xl);
     background-color: var(--color-accent);
-    font-size: var(--font-size-lg);
     border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-button-lg);
     color: var(--color-text);
-    padding-left: var(--space-2xl);
-    padding-right: var(--space-2xl);
+    font-size: var(--font-size-lg);
     white-space: nowrap;
-    flex-shrink: 0;
-    /* Same reasoning as the add piece button above. */
 }
 
-.create-post-button:hover {
+.create-post-button:disabled {
+    opacity: 0.5;
+}
+
+.create-post-button:not(:disabled):hover {
     transform: scale(var(--scale-hover));
 }
 
-.create-post-button:active {
+.create-post-button:not(:disabled):active {
     transform: scale(var(--scale-active));
-    font-weight: bold;
 }
 
-.post-description-line {
-    flex: 1;
-    height: var(--border-width);
-    background-color: black;
-    opacity: 75%;
-}
-
-/* Responsive: the form widens as the page narrows, and on mobile the indented details block fills the available width. */
-@media (max-width: 768px) {
+/* Responsive: the page scrolls as one piece once the photo is on top (see Post.css), so the Post bar sticks to the bottom instead. */
+@media (max-width: 900px) {
     .post-description-container {
-        width: 90%;
+        height: auto;
+    }
+
+    .post-description-fields {
+        overflow: visible;
+    }
+
+    .create-post-button-container {
+        position: sticky;
+        bottom: 0;
     }
 }
 
 @media (max-width: 500px) {
-    .post-description-container {
-        width: 95%;
+    .post-description-fields {
+        padding: var(--space-lg) var(--space-md);
     }
 
-    .details-container {
-        width: calc(100% - var(--space-md));
-        margin-left: var(--space-md);
-    }
-
-    /* At phone widths the button, the details checkbox label and the two divider lines can't share a row without the button losing space, so the row stacks instead. */
-    .add-piece-container,
     .create-post-button-container {
-        flex-direction: column;
-        gap: var(--space-md);
-    }
-
-    /* The divider lines grow along the main axis, which is now vertical, so their flex growth is turned off and they're stretched by width instead. */
-    .post-description-line {
-        flex: none;
-        width: 100%;
+        padding: var(--space-md);
     }
 }

@@ -145,10 +145,10 @@ const PostFeed = ({ onCommentClick, onPieceCommentClick }: PostFeedProps) => {
         try {
             // pieceIndex is only the piece's position in the card being shown. The archive (and the rules) identify it by the piece's own id from here on.
             const added = await archiveService.favoritePiece(currentUserId, post, post.pieces[pieceIndex], authors[post.uid]?.username ?? post.username);
-            showAlert(added ? 'success' : 'info', added ? "Added to your archive." : "That piece is already in your archive.");
+            showAlert(added ? 'success' : 'info', added ? "Added to your collection." : "That piece is already in your collection.");
         } catch (error) {
             logError("Failed to favorite piece:", error);
-            showAlert('error', "Couldn't add that piece to your archive. Try again.");
+            showAlert('error', "Couldn't add that piece to your collection. Try again.");
         }
     };
 

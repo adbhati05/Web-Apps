@@ -14,6 +14,9 @@ export const CAPTION_MAX = 500;
 export const PIECES_MAX = 8;
 export const PIECE_FIELD_MAX = 100;
 
+// The largest photo someone can pick, in MB. This one has no matching rule, since photos are compressed well below the Storage rules' caps before they're uploaded.
+export const PHOTO_MAX_MB = 20;
+
 // Comment and chat message bounds
 export const COMMENT_MAX = 500;
 export const MESSAGE_MAX = 1000;

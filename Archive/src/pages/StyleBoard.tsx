@@ -128,7 +128,7 @@ const StyleBoard = () => {
   const handleAddPiece = async (piece: PieceDetail, hasDetails: boolean) => {
     try {
       await archiveService.addOwnPiece(userInfo.uid, userInfo.username, piece, hasDetails);
-      showAlert("success", "Added to your archive.");
+      showAlert("success", "Added to your collection.");
     } catch (error) {
       logError("Failed to add piece:", error);
       showAlert("error", "Couldn't add that piece. Try again.");
@@ -139,7 +139,7 @@ const StyleBoard = () => {
   const handleRemovePiece = async (piece: ArchivedPiece) => {
     try {
       await archiveService.removePiece(myUid, piece.id);
-      showAlert("success", `Removed ${piece.name} from your archive.`);
+      showAlert("success", `Removed ${piece.name} from your collection.`);
     } catch (error) {
       logError("Failed to remove piece:", error);
       showAlert("error", "Couldn't remove that piece. Try again.");
@@ -179,14 +179,14 @@ const StyleBoard = () => {
   const editingIndex = fitFormTarget && fitFormTarget !== "new" ? fits.findIndex((fit) => fit.id === fitFormTarget.id) : -1;
   const fitFormLabel = editingIndex >= 0 ? getFitLabel({ ...fits[editingIndex], name: undefined }, editingIndex) : `Fit #${fits.length + 1}`;
 
-  // The Fits/Archive tabs, rendered at the top of both panes (only one pane shows at a time below 900px, and the tabs are hidden above that).
+  // The Fits/Collection tabs, rendered at the top of both panes (only one pane shows at a time below 900px, and the tabs are hidden above that).
   const tabs = (
     <div className="style-board-tabs" role="tablist">
       <button role="tab" aria-selected={activeTab === "fits"} className={`style-board-tab${activeTab === "fits" ? " style-board-tab-active" : ""}`} onClick={() => setActiveTab("fits")}>
         Fits
       </button>
       <button role="tab" aria-selected={activeTab === "archive"} className={`style-board-tab${activeTab === "archive" ? " style-board-tab-active" : ""}`} onClick={() => setActiveTab("archive")}>
-        Archive
+        Collection
       </button>
     </div>
   );

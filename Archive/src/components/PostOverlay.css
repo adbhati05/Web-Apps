@@ -146,7 +146,7 @@
     padding: 0;
     display: flex;
     align-items: center;
-    color: var(--color-danger);
+    color: var(--color-text);
     cursor: pointer;
 }
 
@@ -331,7 +331,6 @@
 
 .add-comment-button:active:not(:disabled) {
     transform: scale(var(--scale-active));
-    font-weight: bold;
 }
 
 /* Dimmed while the box is empty or a comment is mid-submit, so it's clear why clicking does nothing. */

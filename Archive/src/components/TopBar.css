@@ -58,6 +58,11 @@
     display: inline-block;
 }
 
+/* The post overlay's .username is always bold and reaches this one too, so the name follows the button instead: normal at rest, bold while clicked. */
+.pfp-button .username {
+    font-weight: inherit;
+}
+
 .dropdown-content {
     display: flex;
     flex-direction: column;

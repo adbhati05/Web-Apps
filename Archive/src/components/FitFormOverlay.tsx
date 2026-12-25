@@ -119,7 +119,7 @@ const FitFormOverlay = ({ renderThumbnail, viewingPost, archive, fit, defaultLab
                 </div>
 
                 {archive.length === 0 && (
-                    <p className='fit-form-hint'>Your archive is empty. Favorite pieces from posts on the feed, or add your own from the Archive, to start planning fits.</p>
+                    <p className='fit-form-hint'>Your collection is empty. Favorite pieces from posts on the feed, or add your own from the Collection, to start planning fits.</p>
                 )}
 
                 {FIT_SECTIONS.map(({ key, label }) => {
@@ -164,7 +164,7 @@ const FitFormOverlay = ({ renderThumbnail, viewingPost, archive, fit, defaultLab
                             {pickerSection === key && (
                                 <div className='fit-form-picker'>
                                     {available.length === 0 ? (
-                                        <p className='fit-form-empty'>Every piece in your archive is already in {label.toLowerCase()}.</p>
+                                        <p className='fit-form-empty'>Every piece in your collection is already in {label.toLowerCase()}.</p>
                                     ) : (
                                         available.map(piece => (
                                             <div key={piece.id} className='fit-form-picker-row'>

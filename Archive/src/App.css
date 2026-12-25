@@ -9,7 +9,7 @@
   /* Primary buttons, hovers */
   --color-text: black;
   --color-danger: tomato;
-  /* Likes, remove buttons, error alerts */
+  /* Likes, errors, and buttons or menu options that delete something */
   --color-success: mediumseagreen;
   /* Success alert icons */
   --color-unread: var(--color-accent);
@@ -21,10 +21,8 @@
   --color-overlay: rgba(0, 0, 0, 0.5);
   /* Modal backdrop */
   --color-shadow: rgba(0, 0, 0, 0.375);
-  --color-muted: rgb(180, 180, 180);
-  /* Upload dashed border, icon */
   --color-muted-bg: rgba(210, 210, 210, 0.75);
-  /* Upload field bg */
+  /* Quoted messages, photo placeholders and switches that are off */
   --color-muted-bg-hover: rgba(210, 210, 210, 0.5);
   /* Input hover bg */
   --color-text-muted: rgba(0, 0, 0, 0.65);

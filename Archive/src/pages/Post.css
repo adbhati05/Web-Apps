@@ -12,19 +12,36 @@
 
 .post-container {
     flex: 4;
+    min-width: 0;
     height: 100%;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--space-5xl);
-    padding-top: var(--space-5xl);
-    padding-bottom: var(--space-5xl);
+    display: grid;
+    /* The photo gets slightly more room than the form. minmax(0, ...) keeps a long piece name from widening its column. */
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    /* Clips the photo to the rounded corners. The form scrolls on its own (see PostDescription.css). */
     background-color: var(--color-surface);
     border: var(--border-width) solid var(--color-border);
     border-top-right-radius: 10px;
     border-bottom-right-radius: 10px;
+}
+
+/* Shown in place of both columns until the email is verified. */
+.post-verify-message {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: var(--space-5xl) var(--space-xl);
+    text-align: center;
+}
+
+/* Responsive: two columns get too narrow for the detail fields here, so the photo moves above the form and the whole container scrolls. */
+/* The scroll padding keeps a focused field from hiding behind the Post bar, which stays at the bottom. */
+@media (max-width: 900px) {
+    .post-container {
+        display: block;
+        overflow-y: auto;
+        scroll-padding-bottom: calc(var(--button-height-lg) + var(--space-4xl));
+    }
 }
 
 /* Responsive: at tablet the layout stays side-by-side and just widens to fill more of the viewport. */
@@ -35,7 +52,6 @@
 }
 
 /* Responsive: on mobile the layout stacks and the nav buttons float free above the content, so the outer frame and side bar chrome disappear and the container carries its own fully rounded corners and shadow. */
-/* The container also tightens its vertical rhythm so the upload field and form are reachable with less scrolling. */
 @media (max-width: 500px) {
     .post-main-layout {
         flex-direction: column;
@@ -46,10 +62,8 @@
 
     .post-container {
         flex: 1;
+        min-height: 0;
         border-radius: 10px;
         box-shadow: var(--shadow-card);
-        gap: var(--space-2xl);
-        padding-top: var(--space-2xl);
-        padding-bottom: var(--space-2xl);
     }
 }

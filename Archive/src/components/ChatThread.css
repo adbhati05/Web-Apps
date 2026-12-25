@@ -236,7 +236,6 @@
 
 .chat-thread-send-button:active:not(:disabled) {
     transform: scale(var(--scale-active));
-    font-weight: bold;
 }
 
 /* Dimmed while the input is empty or a message is mid-send, same treatment as the comment Post button. */

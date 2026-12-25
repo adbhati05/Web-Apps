@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useUserAuth } from "../auth/UserAuthContext";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TopBar from "../components/TopBar";
 import LeftSideBar from "../components/LeftSideBar";
 import UploadPhotoField from "../components/UploadPhotoField";
@@ -12,6 +12,12 @@ import "./Post.css";
 const Post = () => {
   // Setting up a state that will be used to hold the image preview.
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+
+  // The preview is a temporary URL that keeps the picked file in memory. Release it once the photo is replaced, removed or posted, or when leaving the page.
+  useEffect(() => {
+    if (!imagePreview) return;
+    return () => URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
 
   const { emailVerified } = useUserAuth();
   const { showAlert } = useAlert();
@@ -44,8 +50,9 @@ const Post = () => {
         <LeftSideBar />
         <div className="post-container">
           {!emailVerified ? (
-            <p>Verify your email to post. <Link className="message-link" to="/settings/account-info">Account info</Link></p>
+            <p className="post-verify-message">Verify your email to post. <Link className="message-link" to="/settings/account-info">Account info</Link></p>
           ) : (
+            // The photo and the form sit side by side, and stack once there isn't room for both.
             <>
               <UploadPhotoField
                 imagePreview={imagePreview}

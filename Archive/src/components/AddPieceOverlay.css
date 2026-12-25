@@ -53,15 +53,35 @@
     height: 18px;
 }
 
-/* The four detail fields in a 2 by 2 grid, which drops to one column on mobile. */
+/* The four detail fields stacked in one column, in the same order as on the Post page. */
 .add-piece-overlay-details {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: var(--space-sm);
 }
 
-@media (max-width: 500px) {
-    .add-piece-overlay-details {
-        grid-template-columns: 1fr;
-    }
+/* Each detail is its label on the left and its field filling the rest of the row. */
+.add-piece-overlay-detail {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+}
+
+.add-piece-overlay-detail .add-piece-overlay-input {
+    flex: 1;
+    min-width: 0;
+}
+
+/* A shared width lines up the fields. It fits "Date acquired", the longest label. */
+.add-piece-overlay-detail-label {
+    flex-shrink: 0;
+    width: 95px;
+    font-size: var(--font-size-sm);
+}
+
+/* The missing details message, on the left of the footer across from the button. */
+.add-piece-overlay-status {
+    margin-right: auto;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
 }

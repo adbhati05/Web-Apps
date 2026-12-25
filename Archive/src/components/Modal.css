@@ -60,7 +60,7 @@
     font-weight: bold;
 }
 
-/* Same red close button as the post overlay's. */
+/* Same close button as the post overlay's. */
 .modal-close-button {
     flex-shrink: 0;
     width: var(--button-height-md);
@@ -71,7 +71,7 @@
     padding: 0;
     background-color: transparent;
     border: none;
-    color: var(--color-danger);
+    color: var(--color-text);
     cursor: pointer;
 }
 

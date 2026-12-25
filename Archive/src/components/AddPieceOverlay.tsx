@@ -4,9 +4,10 @@ import { BsSquare, BsCheckSquare } from 'react-icons/bs';
 import Modal from './Modal';
 import type { PieceDetail } from '../types';
 import { PIECE_FIELD_MAX } from '../utils/limits';
+import { getFilledDetails } from '../utils/pieces';
 
-// This component is the overlay for adding one of your own pieces to your style board archive, opened from the Add piece button at the top of the archive side bar.
-// It works like adding a piece to a post (PostDescription): a name, plus an optional "Include details" checkbox that shows the price, size, materials, and date acquired fields.
+// This component is the overlay for adding one of your own pieces to your style board archive, opened from the Add a piece button at the top of the archive side bar.
+// It works like adding a piece to a post (PostFields), but with its own boxed fields: a name, plus an optional "Include details" checkbox that shows the price, size, materials, and date acquired fields.
 // The style board page does the actual saving through onAdd, and closes the overlay once it's done.
 interface AddPieceOverlayProps {
     onClose: () => void,
@@ -25,9 +26,12 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
 
     const trimmedName = name.trim();
 
+    // Same rule as posts: with "Include details" checked, the piece needs at least one. The footer says so while the button is disabled.
+    const missingDetails = detailsEnabled && !getFilledDetails({ name, price, size, materials, dateAcquired }).length;
+
     const handleAdd = async () => {
-        // Guarding against an empty name and double submits.
-        if (!trimmedName || saving) return;
+        // Guarding against an empty name, missing details and double submits, since Enter in the name field gets here too.
+        if (!trimmedName || missingDetails || saving) return;
 
         setSaving(true);
         try {
@@ -39,12 +43,12 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
         }
     };
 
-    // Each detail field, in the same order and with the same placeholders as the post form.
+    // Each detail field, in the same order as the post form.
     const detailFields = [
-        { value: price, setValue: setPrice, placeholder: 'Enter price...' },
-        { value: size, setValue: setSize, placeholder: 'Enter size...' },
-        { value: materials, setValue: setMaterials, placeholder: 'Enter materials...' },
-        { value: dateAcquired, setValue: setDateAcquired, placeholder: 'Enter date acquired... (mm/dd/yyyy)' },
+        { label: 'Price', value: price, setValue: setPrice },
+        { label: 'Size', value: size, setValue: setSize },
+        { label: 'Materials', value: materials, setValue: setMaterials },
+        { label: 'Date acquired', value: dateAcquired, setValue: setDateAcquired },
     ];
 
     return (
@@ -53,14 +57,17 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
             onClose={onClose}
             // No Cancel button: the Modal's X (or Escape, or clicking outside) closes it.
             footer={
-                <button className='modal-button modal-button-primary' onClick={handleAdd} disabled={!trimmedName || saving}>
-                    {saving ? 'Adding...' : 'Add to archive'}
-                </button>
+                <>
+                    <span className='add-piece-overlay-status' role="status">{missingDetails && 'Needs at least one detail'}</span>
+                    <button className='modal-button modal-button-primary' onClick={handleAdd} disabled={!trimmedName || missingDetails || saving}>
+                        {saving ? 'Adding...' : 'Add to collection'}
+                    </button>
+                </>
             }
         >
             <div className='add-piece-overlay-form'>
                 <div className='add-piece-overlay-field'>
-                    <label htmlFor="add-piece-name" className='add-piece-overlay-label'>Piece name</label>
+                    <label htmlFor="add-piece-name" className='add-piece-overlay-label'>Name</label>
                     {/* Have the modal start in the name field so the user can type as soon as it opens. */}
                     <input
                         id="add-piece-name"
@@ -75,7 +82,7 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
                     />
                 </div>
 
-                {/* Same clickable checkbox label as the post form's "Include details about pieces". */}
+                {/* Same clickable checkbox label as the post form's "Include details". */}
                 <button className='add-piece-overlay-details-toggle' onClick={() => setDetailsEnabled(prev => !prev)} aria-pressed={detailsEnabled}>
                     {detailsEnabled ? <BsCheckSquare /> : <BsSquare />}
                     Include details
@@ -83,17 +90,18 @@ const AddPieceOverlay = ({ onClose, onAdd }: AddPieceOverlayProps) => {
 
                 {detailsEnabled && (
                     <div className='add-piece-overlay-details'>
-                        {detailFields.map(({ value, setValue, placeholder }) => (
-                            <input
-                                key={placeholder}
-                                className='add-piece-overlay-input'
-                                type="text"
-                                aria-label={placeholder.replace('Enter ', '').replace('...', '')}
-                                placeholder={placeholder}
-                                value={value}
-                                maxLength={PIECE_FIELD_MAX}
-                                onChange={(e) => setValue(e.target.value)}
-                            />
+                        {/* The labels stay in view once a field is filled in, so a value like "40" still makes sense. */}
+                        {detailFields.map(({ label, value, setValue }) => (
+                            <label key={label} className='add-piece-overlay-detail'>
+                                <span className='add-piece-overlay-detail-label'>{label}</span>
+                                <input
+                                    className='add-piece-overlay-input'
+                                    type="text"
+                                    value={value}
+                                    maxLength={PIECE_FIELD_MAX}
+                                    onChange={(e) => setValue(e.target.value)}
+                                />
+                            </label>
                         ))}
                     </div>
                 )}

@@ -5,7 +5,7 @@ import { profileService, type ProfileUpdate } from '../services/profile.service'
 import { ImageProcessingError, storageService } from '../services/storage.service';
 import { useAlert } from '../alerts/AlertContext';
 import type { UserInfo } from '../types';
-import { DISPLAY_NAME_MAX, BIO_MAX } from '../utils/limits';
+import { DISPLAY_NAME_MAX, BIO_MAX, PHOTO_MAX_MB } from '../utils/limits';
 import { logError } from '../utils/logger';
 
 // DISPLAY_NAME_MAX and BIO_MAX match the limits in the users rules (profileFieldsValid in firestore.rules), so the inputs stop the user before the server would reject the save.
@@ -36,9 +36,9 @@ const EditProfileForm = ({ profile }: { profile: UserInfo }) => {
         e.target.value = '';
         if (!file) return;
 
-        // Same 5MB cap as the post upload field. It gets compressed well below that before upload anyway.
-        if (file.size > 5 * 1024 * 1024) {
-            setError("That photo is too large (max 5MB).");
+        // Same cap as the post upload field. It gets compressed well below that before upload anyway.
+        if (file.size > PHOTO_MAX_MB * 1024 * 1024) {
+            setError(`That photo is too large (max ${PHOTO_MAX_MB}MB).`);
             return;
         }
 
